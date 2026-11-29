@@ -41,7 +41,7 @@ export function hostBase(version, pkg = '@bcvoz/webphone') {
  *   gerenciador de contas batizar a sessão com um endereço de fora.
  */
 export function buildSrcdoc({ version, parentOrigin, session, base, email,
-  iceServers, marca }) {
+  iceServers, marca, apiBase }) {
   const b = base || hostBase(version)
   const emailDeLogin = session ? null : (email || null)
 
@@ -59,6 +59,10 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // ASCII puro e o texto é reconstruído pelo parser de JSON, sem depender de
   // encoding em nenhum ponto do caminho.
   const cfg = JSON.stringify({ parentOrigin, session: semRamal, version,
+    // A base da API do painel que embute (29/11/2026). O bundle da extensão chama a API por um endereço
+    // FIXO (a produção); embutido em outro painel (o pabx2), a sessão é de lá e o token não vale na
+    // produção. `bpApiUrl` (extensão, bp:transferir-central) lê `window.__bpApiBase` quando ele existe.
+    apiBase: typeof apiBase === 'string' && /^https:\/\/[^/]+$/.test(apiBase.replace(/\/+$/, '')) ? apiBase.replace(/\/+$/, '') : null,
     email: emailDeLogin, iceServers: iceServers || null,
     marcaCss: cssDaMarca(marca) || null, marcaLinks: trocasDeLink(marca),
     marcaNome: nomeNosTextos(marca) })
@@ -97,6 +101,8 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // RTCPeerConnection: o JsSIP cria a conexao com iceServers vazio e
   // sem isto o webphone depende so dos candidatos que o navegador gera.
   if (cfg.iceServers) window.__bpIceServers = cfg.iceServers;
+  // A base da API de quem embute: sem ela, o bundle segue com a produção (ver o cfg acima).
+  if (cfg.apiBase) window.__bpApiBase = cfg.apiBase;
 
   // White-label: o CSS vem pronto do SDK (ver src/marca.js). Entra antes do
   // bundle para que o logotipo nunca chegue a piscar na tela.
