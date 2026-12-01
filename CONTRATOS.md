@@ -53,6 +53,29 @@ isso, já que a sessão é renovável pelo login.
 Companheiras: `/api/voxfree/profile` e `/api/voxfree/logout` (usadas pela
 extensão).
 
+**Empresa migrada para a versão 2 (a porta v2, 30/11/2026).** No mesmo endereço
+(`pabx.bcvoz.com` / `pabx.teambravotech.com`), o login de empresa migrada é
+atendido pelo **pabx2**, no MESMO formato desta tabela, com o cabeçalho
+`X-Porta-Repasse: pabx2`. O cliente precisa saber de três coisas:
+
+- **O token começa com `v2`** (`vxToken`/`pabxToken`), não é hexadecimal puro. Não
+  valide o formato. Mande-o como sempre — `X-Pabx-Token`/`X-Vx-Token`,
+  `Authorization: Bearer`, `?vxToken=`/`?pabxToken=` ou o cookie `bp_session`: é
+  por ele que o endereço comum entrega cada pedido ao pabx2.
+- **Um status novo no login: `503`** `{ "ok": false, "error": "v2_indisponivel",
+  "message": "…" }` — o pabx2 não respondeu agora. É **"tente de novo"**: mostre a
+  `message`; **não** é senha errada e **não** mande ao "Esqueci minha senha". O
+  login também pode devolver o `429` do limite da Central (10 por pessoa e 30 por
+  IP a cada 10 min), sem `Retry-After`.
+- **Biometria/aparelho:** não ofereça a entrada por biometria a uma sessão `v2`.
+  O aparelho registrado com o token `v2` mora no banco do pabx2, e o "entrar" da
+  biometria, que sai sem sessão, cai no servidor antigo — que responde `invalido`
+  e o app apagaria o segredo. As contas salvas também são de cada banco.
+
+O servidor antigo continua aceitando tudo o que aceitava: para empresa que não
+foi migrada nada muda. A lista de empresas migradas e o que muda para cada uma
+estão no `DEPLOY.md` do bravophone (seção "A porta v2").
+
 ## 2. Ramal vivo — painel → cliente
 
 `GET /api/pabx/extension` (ver `src/ramal.js:5`), sob a `apiBase` que o
