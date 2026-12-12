@@ -103,6 +103,27 @@ check('remove apaga a chave', apos.vxToken === undefined)
 check('runtime.getURL', chrome.runtime.getURL('images/logo.png')
   === 'https://webphone.bravophone.com/embed/images/logo.png')
 
+// A janela do webphone NÃO vira aba do navegador (12/12/2026): no CDN, `host/popup.html` nem existe.
+{
+  const abertos = []
+  const emitidos = []
+  win.open = (u) => { abertos.push(u); return {} }
+  win.__bpBridge = { emit: (n, p) => emitidos.push(n) }
+  let aba
+  chrome.tabs.create({ url: chrome.runtime.getURL('popup.html'), active: false }, (t) => { aba = t })
+  check('tabs.create da própria janela (popup.html) não abre aba', abertos.length === 0 && aba?.id)
+  check('e avisa o host para mostrar o widget', emitidos.includes('window:focus'))
+  chrome.tabs.create({ url: chrome.runtime.getURL('index.html') })
+  check('o mesmo para index.html, o nome no pacote', abertos.length === 0)
+  chrome.tabs.create({ url: 'https://exemplo.com/popup.html' })
+  check('popup.html de OUTRO site continua abrindo aba', abertos.length === 1)
+  chrome.tabs.create({ url: chrome.runtime.getURL('ajuda.html') })
+  check('outra página do host continua abrindo aba', abertos.length === 2)
+  chrome.windows.create({ tabId: 1, type: 'popup' })
+  check('windows.create avisa o host (window:create)', emitidos.includes('window:create'))
+  delete win.__bpBridge
+}
+
 // windows.getCurrent com callback na 1ª posição (assinatura usada no popup.js)
 let w
 chrome.windows.getCurrent({}, (r) => { w = r })
