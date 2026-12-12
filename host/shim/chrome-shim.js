@@ -133,6 +133,18 @@
     }
   }
 
+  // A página do webphone, pelos dois nomes que ela tem: `popup.html` na extensão, `index.html` no pacote. Conta só a
+  // que fica na MESMA pasta deste host — link para fora continua abrindo aba.
+  function ehAPropriaJanela(url) {
+    if (!url) return false
+    try {
+      var alvo = new URL(String(url), document.baseURI)
+      var base = new URL('./', document.baseURI)
+      return alvo.origin === base.origin && /^(popup|index)\.html$/.test(alvo.pathname.slice(base.pathname.length))
+        && alvo.pathname.indexOf(base.pathname) === 0
+    } catch (e) { return false }
+  }
+
   var chromeShim = {
     storage: {
       sync: makeArea('sync'),
@@ -179,9 +191,21 @@
 
     tabs: {
       // No embed não há abas: abrir link vira uma nova aba do browser mesmo.
+      //
+      // MENOS A PRÓPRIA JANELA DO WEBPHONE (12/12/2026). Quando chega uma ligação, o popup.js da extensão abre a
+      // janela dele em dois passos: `tabs.create({ url: getURL('popup.html') })` e depois `windows.create({ tabId })`.
+      // Aqui o primeiro passo abria uma ABA DE VERDADE no CDN — `.../host/popup.html`, que nem existe no pacote (o host
+      // é `index.html`) — e quem estava no painel via "Couldn't find the requested file /host/popup.html" e tinha de
+      // procurar onde a ligação tocava. No embed a janela já está aqui: é o widget. Então este pedido não abre nada e
+      // só avisa o host para mostrá-lo; o `windows.create` que vem em seguida faz o mesmo.
       create: function (props, cb) {
-        var win = window.open(props && props.url, '_blank', 'noopener,noreferrer')
-        return settle(cb, { id: Date.now(), url: props && props.url, window: win ? 1 : 0 })
+        var url = props && props.url
+        if (ehAPropriaJanela(url)) {
+          bridgeEmit('window:focus', {})
+          return settle(cb, { id: Date.now(), url: url, window: 1 })
+        }
+        var win = window.open(url, '_blank', 'noopener,noreferrer')
+        return settle(cb, { id: Date.now(), url: url, window: win ? 1 : 0 })
       },
       query: function (_q, cb) { return settle(cb, []) },
       sendMessage: function (_tabId, msg, cb) { return chromeShim.runtime.sendMessage(msg, cb) },

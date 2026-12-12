@@ -410,6 +410,10 @@ export function createWidget(options) {
         status.dataset.state = st
         launcherBtn.dataset.state = st
       }
+      // A JANELA DO WEBPHONE (12/12/2026): na extensão, uma ligação que chega abre a janela dela; no embed, o mesmo
+      // pedido chega aqui pelo shim, e a janela é este widget. Sem isto ele ficava fechado e a ligação tocava sem
+      // ninguém achar onde.
+      if (name === 'window:create' || name === 'window:focus') { api.show(); return }
       if (name === 'call:incoming') {
         api.show()
         launcherBtn.dataset.badge = '1'
