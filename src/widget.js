@@ -225,7 +225,7 @@ export function createWidget(options) {
   if (srcdoc) {
     frameEl.setAttribute('srcdoc',
       buildSrcdoc({ version, parentOrigin: origin, base: hostBase,
-        email: emailDeLogin, iceServers, marca,
+        email: emailDeLogin, iceServers, marca, apiBase,
         // token sozinho vira uma sessão mínima; sem sip/ramal o webphone
         // carrega mas não registra.
         session: session || (token ? { vxToken: token } : null) }))

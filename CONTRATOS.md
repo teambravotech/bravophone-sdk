@@ -53,6 +53,29 @@ isso, já que a sessão é renovável pelo login.
 Companheiras: `/api/voxfree/profile` e `/api/voxfree/logout` (usadas pela
 extensão).
 
+**Empresa migrada para a versão 2 (a porta v2, 30/11/2026).** No mesmo endereço
+(`pabx.bcvoz.com` / `pabx.teambravotech.com`), o login de empresa migrada é
+atendido pelo **pabx2**, no MESMO formato desta tabela, com o cabeçalho
+`X-Porta-Repasse: pabx2`. O cliente precisa saber de três coisas:
+
+- **O token começa com `v2`** (`vxToken`/`pabxToken`), não é hexadecimal puro. Não
+  valide o formato. Mande-o como sempre — `X-Pabx-Token`/`X-Vx-Token`,
+  `Authorization: Bearer`, `?vxToken=`/`?pabxToken=` ou o cookie `bp_session`: é
+  por ele que o endereço comum entrega cada pedido ao pabx2.
+- **Um status novo no login: `503`** `{ "ok": false, "error": "v2_indisponivel",
+  "message": "…" }` — o pabx2 não respondeu agora. É **"tente de novo"**: mostre a
+  `message`; **não** é senha errada e **não** mande ao "Esqueci minha senha". O
+  login também pode devolver o `429` do limite da Central (10 por pessoa e 30 por
+  IP a cada 10 min), sem `Retry-After`.
+- **Biometria/aparelho:** não ofereça a entrada por biometria a uma sessão `v2`.
+  O aparelho registrado com o token `v2` mora no banco do pabx2, e o "entrar" da
+  biometria, que sai sem sessão, cai no servidor antigo — que responde `invalido`
+  e o app apagaria o segredo. As contas salvas também são de cada banco.
+
+O servidor antigo continua aceitando tudo o que aceitava: para empresa que não
+foi migrada nada muda. A lista de empresas migradas e o que muda para cada uma
+estão no `DEPLOY.md` do bravophone (seção "A porta v2").
+
 ## 2. Ramal vivo — painel → cliente
 
 `GET /api/pabx/extension` (ver `src/ramal.js:5`), sob a `apiBase` que o
@@ -60,6 +83,16 @@ integrador passa (ex.: `https://pabx.teambravotech.com`).
 
 Com `apiBase`, o cliente **reage** a ramal atribuído ou trocado no painel sem
 novo login. Sem ela, o estado é o do momento do login e só muda em outro login.
+
+**No modo `srcdoc`, a `apiBase` também chega ao webphone** (0.8.9): o SDK define
+`window.__bpApiBase` (só no formato `https://host`), e o `bpApiUrl` da extensão e
+seis companheiros dela (presença, seletor de rota, sem-ramal e os três onboards)
+chamam a API por ela. O padrão do `init` é `https://pabx.teambravotech.com`, o
+mesmo endereço que eles tinham fixo, então quem não passa nada não muda. Quem
+embute num painel que **não** é esse (o pabx2) tem de passar
+`apiBase: location.origin`: sem isso o token de lá vai para outro painel, leva
+401 e o webphone conclui "sessão expirada". Conferido em 30/11/2026: webphone
+embutido (`srcdoc`) numa bancada; a extensão instalada não define a variável.
 
 O resultado chega ao integrador no evento `extension`, cujo `reason` é um enum
 fechado: `ok`, `no_extension_assigned`, `extension_invalid`,
@@ -75,6 +108,11 @@ venceu", e manda a pessoa fazer login quando o problema era o painel.
 A rota decide **por qual provedora a ligação sai**, e o `prefix` dela é somado
 ao destino do INVITE. Um cliente que ignora o prefixo disca para o lugar errado
 sem erro visível.
+
+`/api/ramais` pode trazer `departamentos: [{numero, nome}]`, só para empresa na
+Bravo Central (pabx2 desde `fca40d8`). O webphone os põe na lista de Transferir
+como "Nome (departamento)", com o número do grupo de toque. Campo novo e
+opcional: cliente que não o conhece ignora.
 
 ## 4. A ponte SDK ↔ webphone — `postMessage`
 
@@ -111,9 +149,10 @@ Os assets vão para a **raiz** de `host/` de propósito: o bundle foi buildado c
 nessas duas fontes e o navegador cai no fallback — a marca e os emojis mudam de
 aparência **depois do login**, que é onde a Audiowide aparece.
 
-Versão da extensão hoje: `2.6.11` (`manifest.json:531`). Versão do SDK: `0.7.2`
-(`package.json`). **As duas versões não são amarradas** — nada falha se
-divergirem, e é por isso que elas divergem.
+As versões moram no `manifest.json` da extensão e no `package.json` daqui — não
+as copie para este arquivo (esta linha dizia `2.6.11` e `0.7.2` quando já eram
+`2.6.41` e `0.8.8`). **As duas não são amarradas** — nada falha se divergirem, e
+é por isso que elas divergem.
 
 ## 6. Carregamento: `hosted` ou `srcdoc` — e o CORS
 
@@ -135,6 +174,16 @@ ligação em curso.**
 O cliente fala WSS com a borda. Os endereços ficam no `.env` do painel
 (`CENTRAL_SIP_HOST=sip.bcvoz.com`, `CENTRAL_SIP_PORTA_WSS`) e chegam ao cliente
 pela sessão da costura 1 — não os chumbe no cliente.
+
+**Transferir, na Central, é REFER** (RFC 3515; ADR-0085 do bravo-central). O
+perfil da costura 1 traz `extension.bravoCentral: true`, e com ele o webphone
+manda `REFER` com `Refer-To: <sip:<número>@<borda>>` e `Referred-By`. A sala
+responde 202, manda NOTIFY "100 Trying" e depois o final ("200 OK" quando o
+destino atende), e tira quem transferiu 5 s depois do 200. Sem a marca (Voxfree)
+continua o `*1<ramal>#` em DTMF. Hoje só **quem recebeu** a ligação transfere: o
+REFER de quem a originou leva 481 (pendente no motor). Conferido em 30/11/2026:
+webphone embutido (`srcdoc`), espelho 99393, para um ramal e para um grupo de
+toque. Electron, iOS e Android **não** foram conferidos.
 
 Do lado do motor: o tronco da Wavoip **tem de ser TCP** (ela descarta fragmento
 UDP, e o INVITE grande chega partido). Codec provado na sala atendida: PCMU; no
