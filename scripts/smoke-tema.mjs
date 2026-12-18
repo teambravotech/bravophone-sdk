@@ -101,8 +101,11 @@ console.log('\ntema — o escuro segue intocado:')
   // Se alguém for "ajustar o claro" mexendo lá, isto acusa.
   check('dark-theme.css não menciona data-bp-tema',
     !/data-bp-tema/.test(escuroCss))
-  check('dark-theme.css continua com o :root original',
-    norma(escuro['--bp-bg']) === '#10131c' && norma(escuro['--bp-panel']) === '#171b28',
+  // Dois pares porque a extensão ao lado pode ser de antes ou de depois da
+  // v2.6.45, que trocou o preto azulado pelo preto neutro do painel.
+  const FUNDOS = ['#10131c/#171b28', '#0f0f0f/#181818']
+  check('dark-theme.css continua com um :root conhecido',
+    FUNDOS.includes(`${norma(escuro['--bp-bg'])}/${norma(escuro['--bp-panel'])}`),
     `${escuro['--bp-bg']} / ${escuro['--bp-panel']}`)
   if (coresCss) {
     // Um @import depois de qualquer outra regra é ignorado em silêncio: os

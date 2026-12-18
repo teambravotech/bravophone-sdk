@@ -112,7 +112,7 @@ nessas duas fontes e o navegador cai no fallback — a marca e os emojis mudam d
 aparência **depois do login**, que é onde a Audiowide aparece.
 
 Versão do SDK: `0.9.1` (`package.json`). O `host/` desta release foi
-sincronizado da tag **`v2.6.32`** da extensão — e é essa a versão que vai no
+sincronizado da tag **`v2.6.45`** da extensão — e é essa a versão que vai no
 pacote, não a do checkout ao lado nem a do `/opt`. **As duas versões não são
 amarradas** — nada falha se divergirem, e é por isso que elas divergem.
 

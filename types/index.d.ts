@@ -351,7 +351,8 @@ export interface BCVozEvents {
   ready: { version: string }
   state: { state: 'connecting' | 'ready' | 'ringing' | 'incall' | 'error' }
   /** Ligação chegando. A janela já abriu sozinha, e se restaurou se estava
-   *  minimizada. Até a 0.9.0 nenhum evento `call:*` chegava ao site. */
+   *  minimizada; em `call:ended` ela volta a ser o que era. Até a 0.9.0 nenhum
+   *  evento `call:*` chegava ao site. */
   'call:incoming': CallInfo
   'call:dialing': CallInfo
   'call:answered': CallInfo

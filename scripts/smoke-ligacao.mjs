@@ -1,4 +1,5 @@
-// Ligação que chega ABRE o webphone — e os eventos de chamada saem mesmo.
+// Ligação que chega ABRE o webphone, e ele se RECOLHE quando ela termina.
+// E os eventos de chamada saem mesmo.
 //
 // POR QUE EXISTE: até a 0.9.0 nenhum evento de chamada chegava ao site. O
 // repouso do bundle é `callPhase: "idle"`, e a ponte testava
@@ -260,6 +261,43 @@ console.log('\nligação — sem moldura também abre:')
   check('minimizar ali fecha', !t.w.isOpen)
   t.chega('call:incoming')
   check('e a ligação reabre', t.w.isOpen)
+}
+
+console.log('\nligação — terminou, a janela volta a ser o que era:')
+{
+  const est = (t) => (!t.w.isOpen ? 'fechada'
+    : t.raiz.classList.contains('bp-minimized') ? 'minimizada' : 'aberta')
+  const toca = (t) => ['window:focus', 'window:create', 'call:incoming'].forEach((n) => t.chega(n))
+
+  const a = montarJanela()
+  toca(a); a.chega('call:answered'); a.chega('call:ended')
+  check('estava fechada: fecha', est(a) === 'fechada', est(a))
+  check('e avisa o site uma vez só', a.vezes('close') === 1, a.vezes('close'))
+  check('a aba para de tocar', a.aba.dataset.state === 'ready' && !('badge' in a.aba.dataset))
+  toca(a)
+  check('a ligação seguinte abre de novo', est(a) === 'aberta', est(a))
+  a.chega('call:ended')
+  check('perdida também fecha', est(a) === 'fechada', est(a))
+
+  const b = montarJanela({ open: true })
+  b.w.minimize(true); toca(b); b.chega('call:ended')
+  check('estava minimizada: minimiza', est(b) === 'minimizada', est(b))
+
+  const c = montarJanela({ open: true })
+  toca(c); c.chega('call:ended')
+  check('estava aberta: continua aberta', est(c) === 'aberta', est(c))
+
+  const d = montarJanela()
+  toca(d); d.w.minimize(true); d.chega('call:ended')
+  check('a pessoa minimizou no meio: fica minimizada', est(d) === 'minimizada', est(d))
+
+  const e = montarJanela()
+  toca(e); e.w.hide(); e.w.show(); e.chega('call:ended')
+  check('a pessoa fechou e reabriu no meio: fica aberta', est(e) === 'aberta', est(e))
+
+  const f = montarJanela({ open: true })
+  f.chega('call:dialing'); f.chega('call:ended')
+  check('a ligação que nós fizemos não fecha nada', est(f) === 'aberta', est(f))
 }
 
 console.log('\nligação — a que NÓS fazemos não mexe na janela:')

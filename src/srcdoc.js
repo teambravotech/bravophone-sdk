@@ -81,7 +81,7 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <link rel="stylesheet" href="${b}css/tema-claro.css">
 <link rel="stylesheet" href="${b}styles/theme-fixes.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #10131c; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #0f0f0f; overflow: hidden; }
   #app { height: 100%; }
 </style>
 <script>

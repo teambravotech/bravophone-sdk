@@ -203,7 +203,7 @@ BCVoz.off(evt, fn)   // equivalente
 | `call:dialing` | `CallInfo` | Chamada de saída iniciada |
 | `call:incoming` | `CallInfo` | Chamada entrante — a janela se abre sozinha |
 | `call:answered` | `CallInfo` | Chamada atendida (entrante ou saída) |
-| `call:ended` | `CallInfo` | Encerrada — **inclui as que falharam** |
+| `call:ended` | `CallInfo` | Encerrada — **inclui as que falharam**. A janela que a ligação abriu se recolhe |
 | `resize` | `{ width, height, dock }` | Janela redimensionada ou encaixada |
 | `open` / `close` | — | Janela exibida ou recolhida |
 | `reveal` | — | `reveal()` foi chamado |

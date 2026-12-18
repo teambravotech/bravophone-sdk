@@ -424,6 +424,7 @@ export function createWidget(options) {
       // distingue desligar de não completar, e inventar a diferença aqui seria
       // adivinhação.
       if (name === 'call:ended') {
+        voltarAoQueEra()
         delete launcherBtn.dataset.badge
         launcherBtn.dataset.state = 'ready'
       }
@@ -438,6 +439,9 @@ export function createWidget(options) {
   })
 
   let minimized = false
+  // Como a janela estava quando a ligação a abriu: 'fechada', 'minimizada' ou
+  // null (a ligação não mexeu nela, ou a pessoa mexeu depois).
+  let antesDaLigacao = null
 
   /**
    * Põe o webphone inteiro à vista para uma ligação que chega.
@@ -448,8 +452,26 @@ export function createWidget(options) {
    * abre, para o integrador não receber três 'open'.
    */
   const abrirParaLigacao = () => {
+    // Um segundo pedido da mesma ligação encontra tudo à vista e não mexe na
+    // lembrança do primeiro.
+    const estava = root.hidden ? 'fechada' : minimized ? 'minimizada' : null
+    if (!estava) return
     if (minimized) api.minimize(false)
     if (root.hidden) api.show()
+    antesDaLigacao = estava
+  }
+
+  /**
+   * Terminou a ligação: a janela volta a ser o que era antes de tocar.
+   *
+   * Só desfaz o que a própria ligação fez. Se a pessoa já estava com o
+   * webphone aberto, ou mexeu nele durante a conversa, fica como ela deixou.
+   */
+  const voltarAoQueEra = () => {
+    const era = antesDaLigacao
+    antesDaLigacao = null
+    if (era === 'fechada') api.hide()
+    if (era === 'minimizada') api.minimize(true)
   }
 
   let revealTimer = null
@@ -502,10 +524,12 @@ export function createWidget(options) {
     el: mount,
     bridge,
     show() {
+      antesDaLigacao = null
       root.hidden = false
       emit('open')
     },
     hide() {
+      antesDaLigacao = null
       root.hidden = true
       emit('close')
     },
@@ -542,6 +566,7 @@ export function createWidget(options) {
     },
     get isOpen() { return !root.hidden },
     minimize(force) {
+      antesDaLigacao = null
       // Sem barra de título não há onde clicar para restaurar, então
       // minimizar recolhe para o launcher em vez de colapsar a janela.
       if (frame !== 'bar') { api.hide(); return }

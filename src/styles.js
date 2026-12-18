@@ -35,14 +35,14 @@ export const WIDGET_CSS = `
   /* Altura do logo do integrador na barra de título. */
   --bpw-logo-altura: 16px;
 
-  --bpw-bg: #1e1e2d;
-  --bpw-header-bg: #15151f;
-  --bpw-texto: #e6e6f0;
-  --bpw-texto-dim: #9ca3af;
-  --bpw-texto-fraco: #cbd5e1;
+  --bpw-bg: #0f0f0f;
+  --bpw-header-bg: #0f0f0f;
+  --bpw-texto: #ffffff;
+  --bpw-texto-dim: #aaaaaa;
+  --bpw-texto-fraco: #d4d4d4;
   --bpw-borda: rgba(255,255,255,.06);
   --bpw-sombra: rgba(0,0,0,.45);
-  --bpw-overlay-bg: rgba(10,10,16,.72);
+  --bpw-overlay-bg: rgba(15,15,15,.72);
   --bpw-realce: rgba(255,255,255,.08);
   --bpw-alca: rgba(255,255,255,.3);
   --bpw-texto-forte: #fff;

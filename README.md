@@ -414,7 +414,7 @@ pasta ao lado como estiver — inclusive num branch de trabalho, com alteraçõe
 não commitadas. Para publicar a partir de uma tag:
 
 ```bash
-git -C ../bravophone-extension archive v2.6.32 | tar -x -C /tmp/ext
+git -C ../bravophone-extension archive v2.6.45 | tar -x -C /tmp/ext
 node scripts/sync-from-extension.mjs --cdn /tmp/ext
 npm run build && npm test
 npm publish --tag next --access public --ignore-scripts   # os passos acima já foram feitos
@@ -843,8 +843,10 @@ off()  // remove o listener
 Uma chamada que não completa chega como `call:ended`: o estado do bundle não
 distingue desligar de falhar.
 
-**Ligação que chega abre o webphone sozinho** — fechado, abre; minimizado, volta
-ao tamanho normal. Nas versões até a 0.9.0 nenhum evento `call:*` saía (o
+**Ligação que chega abre o webphone sozinho, e ele se recolhe quando ela
+termina** — fechado, abre e depois fecha; minimizado, volta ao tamanho normal e
+depois minimiza. Se a pessoa já estava com ele aberto, ou mexeu na janela durante
+a conversa, fica como ela deixou. Nas versões até a 0.9.0 nenhum evento `call:*` saía (o
 telefone parado contava como "em ligação"), então o `call:incoming` que o seu
 código já escuta começa a chegar a partir da 0.9.1. O SDK não traz a aba do
 navegador para a frente: se a pessoa estiver em outra aba, use o evento para
