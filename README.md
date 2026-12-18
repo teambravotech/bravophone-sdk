@@ -843,6 +843,13 @@ off()  // remove o listener
 Uma chamada que não completa chega como `call:ended`: o estado do bundle não
 distingue desligar de falhar.
 
+**Ligação que chega abre o webphone sozinho** — fechado, abre; minimizado, volta
+ao tamanho normal. Nas versões até a 0.9.0 nenhum evento `call:*` saía (o
+telefone parado contava como "em ligação"), então o `call:incoming` que o seu
+código já escuta começa a chegar a partir da 0.9.1. O SDK não traz a aba do
+navegador para a frente: se a pessoa estiver em outra aba, use o evento para
+avisá-la.
+
 ### White-label: tirar a marca BCVOZ da tela
 
 Quem revende o webphone dentro do próprio produto não quer o logotipo de outra

@@ -317,7 +317,7 @@ export interface PhoneStatus {
   /** O app terminou de montar e aceita comandos. */
   ready: boolean
   inCall: boolean
-  /** Fase bruta do bundle (dialing, ringing, answered…), quando disponível. */
+  /** Fase bruta do bundle: idle, dialing, ringing (entrante) ou connected. */
   phase: string | null
   number: string | null
   incoming: boolean
@@ -350,6 +350,8 @@ export interface Geometry {
 export interface BCVozEvents {
   ready: { version: string }
   state: { state: 'connecting' | 'ready' | 'ringing' | 'incall' | 'error' }
+  /** Ligação chegando. A janela já abriu sozinha, e se restaurou se estava
+   *  minimizada. Até a 0.9.0 nenhum evento `call:*` chegava ao site. */
   'call:incoming': CallInfo
   'call:dialing': CallInfo
   'call:answered': CallInfo

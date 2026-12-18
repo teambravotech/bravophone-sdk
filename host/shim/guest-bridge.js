@@ -739,7 +739,7 @@
         // Prontidao pelo store, e nao pelo emitter: ele nao e
         // alcancavel em build de producao, e `ready` vinha sempre false.
         ready: !!findStore(),
-        inCall: !!(st.callActive || st.callPhase),
+        inCall: emLigacao(st),
         phase: st.callPhase || null,
         number: st.callDisplay || null,
         incoming: !!st.callIsIncoming,
@@ -820,6 +820,17 @@
       .catch(function (err) { post({ type: 'reply', id: msg.id, error: String(err && err.message || err) }) })
   })
 
+  /**
+   * Há ligação em curso?
+   *
+   * O repouso do bundle é `callPhase: "idle"` — texto, e portanto verdadeiro.
+   * Testar só `!!callPhase` fazia o telefone parado contar como "em ligação":
+   * nunca havia transição e, até a 0.9.0, nenhum evento de chamada saía daqui.
+   */
+  function emLigacao(st) {
+    return !!st.callActive || (!!st.callPhase && st.callPhase !== 'idle')
+  }
+
   // --- eventos de telefonia -> site ----------------------------------------
   //
   // Não há um `libwebphone` global para escutar. O que existe é o store Vuex,
@@ -828,7 +839,9 @@
   // eventos — derivar de estado é mais estável que caçar nomes de evento
   // internos, que mudam a cada build do bundle.
   ;(function watchCallState() {
-    var prev = null
+    // Parte do repouso, e não do primeiro estado lido: um webphone recém-aberto
+    // não tem ligação, então a que já estiver lá no primeiro tick é nova.
+    var prev = { active: false, phase: null, incoming: false, number: null }
 
     /**
      * O número como TEXTO, que é o que o contrato público promete.
@@ -849,7 +862,7 @@
 
     function snapshot(st) {
       return {
-        active: !!(st.callActive || st.callPhase),
+        active: emLigacao(st),
         phase: texto(st.callPhase),
         incoming: !!st.callIsIncoming,
         number: texto(st.callDisplay),
@@ -863,15 +876,14 @@
     function tick(store) {
       var now = snapshot(store.state || {})
 
-      if (!prev) { prev = now; return }
-
       // Começou uma chamada.
       if (now.active && !prev.active) {
         bridge.emit(now.incoming ? 'call:incoming' : 'call:dialing', describe(now))
       }
-      // Foi atendida: sai de ringing/dialing para um estado de conversa.
+      // Foi atendida: sai de ringing/dialing para um estado de conversa. No
+      // bundle ele se chama "connected".
       if (now.active && prev.active && now.phase !== prev.phase &&
-          /answer|establish|active|talking|confirmed/i.test(String(now.phase))) {
+          /connected|answer|establish|active|talking|confirmed/i.test(String(now.phase))) {
         bridge.emit('call:answered', describe(now))
       }
       // Terminou.
@@ -886,7 +898,17 @@
       bridge.emit('state', { state: 'ready' })
       if (typeof store.subscribe === 'function') {
         // subscribe dispara a cada mutation: reage na hora, sem polling.
-        store.subscribe(function () { tick(store) })
+        //
+        // Mas não DENTRO da mutation. O bundle grava a chamada em vários
+        // commits seguidos — callActive primeiro, a direção e o número depois.
+        // Ler no primeiro deles via uma ligação sem número e ainda não marcada
+        // como entrante: sairia call:dialing. A microtarefa espera o lote.
+        var marcado = false
+        store.subscribe(function () {
+          if (marcado) return
+          marcado = true
+          Promise.resolve().then(function () { marcado = false; tick(store) })
+        })
       }
       // Rede de segurança: nem toda mudança relevante passa por mutation.
       setInterval(function () { tick(store) }, 500)

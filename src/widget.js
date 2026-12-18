@@ -413,9 +413,9 @@ export function createWidget(options) {
       // A JANELA DO WEBPHONE (12/12/2026): na extensão, uma ligação que chega abre a janela dela; no embed, o mesmo
       // pedido chega aqui pelo shim, e a janela é este widget. Sem isto ele ficava fechado e a ligação tocava sem
       // ninguém achar onde.
-      if (name === 'window:create' || name === 'window:focus') { api.show(); return }
+      if (name === 'window:create' || name === 'window:focus') { abrirParaLigacao(); return }
       if (name === 'call:incoming') {
-        api.show()
+        abrirParaLigacao()
         launcherBtn.dataset.badge = '1'
         launcherBtn.dataset.state = 'ringing'
       }
@@ -438,6 +438,20 @@ export function createWidget(options) {
   })
 
   let minimized = false
+
+  /**
+   * Põe o webphone inteiro à vista para uma ligação que chega.
+   *
+   * Minimizado, ele está "aberto" mas só com a barra de título: o botão de
+   * atender não aparece, então restaura. E a mesma ligação pede a janela até
+   * três vezes (window:focus, window:create e call:incoming); só a primeira
+   * abre, para o integrador não receber três 'open'.
+   */
+  const abrirParaLigacao = () => {
+    if (minimized) api.minimize(false)
+    if (root.hidden) api.show()
+  }
+
   let revealTimer = null
   let ramalWatcher = null
 
