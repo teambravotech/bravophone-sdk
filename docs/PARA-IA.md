@@ -127,6 +127,26 @@ da pessoa, `init({ email: 'ana@empresa.com.br' })` entrega a tela preenchida.
 - `email` é ignorado quando há `session`/`token`, e vale só em `mode: 'srcdoc'`.
 - Sem token, o SDK não acompanha o ramal (`apiBase`); o resto funciona igual.
 
+### Dentro de um CRM: `crm` e `BCVoz.botoes()`
+
+Quando quem integra é um dos seis CRMs da extensão (`jurichat`, `bravochat`,
+`fluxojuridico`, `zpro`, `datacrazy`, `leona`), passe o token da pessoa logada
+nele: `init({ crm: { tipo, token } })`. A Z-PRO exige `apiHost`; o BravoChat
+aceita `instancia`; a DataCrazy, `login`.
+
+- Sem `session`, o SDK entra sozinho; o resultado chega em `crm:status`
+  (`logado`, ou o status do servidor). Nunca trate status diferente de `logado`
+  como erro de rede: é resposta (`sem_usuario`, `integracao_inativa`…).
+- Sem `refreshSession`, a renovação também vai pelo CRM; `crm.renovar` dá um
+  token novo do CRM quando o dele vence antes.
+- `BCVoz.crm.podeEntrar()`, `.status()`, `.ativar(dados)`, `.acao(nome, dados)`,
+  `.trocarToken(t)`, `.entrar()`.
+- `BCVoz.botoes(elemento, { telefone, nome, canal: { id, nome } })` põe os dois
+  botões de ligar; devolve `{ atualizar, remover }`. O `canal` é o número de
+  WhatsApp por onde a conversa chegou: é ele que escolhe o número de saída.
+  Não monte a escolha do número à mão com `setRoute` — a regra dos botões é a da
+  extensão.
+
 ### `mode`: escolha entre os dois
 
 - **`'srcdoc'`** — o iframe roda na origem da própria página e busca o webphone

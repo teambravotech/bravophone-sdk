@@ -153,6 +153,31 @@
     return true
   })
 
+  // Os números do PABX, como o js/bravophone-route-selector.js da extensão os
+  // expõe em window.BravoPhoneRoutes. É o que os comandos `routes` e
+  // `setRoute` da ponte leem — e o que os botões do BCVoz.botoes() usam para
+  // escolher por qual número ligar. Dois de WhatsApp (Wavoip) e um convencional.
+  var rotas = [
+    { id: '10', name: 'WAVOIP 1', host: 'sip.wavoip.com', prefix: '10' },
+    { id: '11', name: 'Numero_final_7183', host: 'sip.wavoip.com', prefix: '11' },
+    { id: '20', name: 'Bina SP', host: 'sip.operadora.com.br', prefix: '20' },
+  ]
+  var rotaSelecionada = '20'
+  function acharRota(id) {
+    for (var i = 0; i < rotas.length; i++) if (rotas[i].id === String(id)) return rotas[i]
+    return null
+  }
+  window.BravoPhoneRoutes = {
+    getRoutes: function () { return rotas.slice() },
+    getSelected: function () { return acharRota(rotaSelecionada) },
+    whenReady: function () { return Promise.resolve() },
+    select: function (id) {
+      rotaSelecionada = String(id)
+      log('rota → ' + (acharRota(id) || { name: id }).name)
+    },
+    getPrefix: function () { var r = acharRota(rotaSelecionada); return r && r.prefix ? r.prefix : '' },
+  }
+
   window.__bpMockStore = store
   window.__bpMockEmitter = emitter
   window.libwebphone = lwp

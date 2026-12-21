@@ -7,6 +7,8 @@ import { buildSrcdoc } from './srcdoc.js'
 import { acompanharRamal } from './ramal.js'
 import { manterSessao } from './sessao.js'
 import { normalizarEmail } from './login.js'
+import { normalizarCrm, criarClienteCrm } from './crm.js'
+import { criarBotoes } from './botoes.js'
 import { normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc } from './marca.js'
 
 const DEFAULTS = {
@@ -120,6 +122,10 @@ export function createWidget(options) {
     // e o intervalo entre tentativas que falharam. Ver sessao.js.
     refreshMargin,
     refreshRetry,
+    // O login rápido pelo CRM em que o webphone está embutido: { tipo, token,
+    // …extras }. Sem `session`, o SDK troca o token da pessoa no CRM por uma
+    // sessão do BCVOZ, como a extensão faz. Ver src/crm.js.
+    crm,
     // false (padrão): o tamanho fica travado em 380x640 — sem alças nas
     // bordas e sem encaixe ao arrastar. A janela continua arrastável. A largura
     // só muda pelo botão de Recentes. true devolve o redimensionamento livre.
@@ -132,6 +138,13 @@ export function createWidget(options) {
 
   // A sessão em vigor. Começa com a do init e muda a cada renovação ou setAuth.
   let sessaoAtual = session || (token ? { vxToken: token } : null)
+
+  // O CRM vale mesmo com sessão injetada: status, ativar e os botões usam o
+  // cliente dele. O login rápido é que só acontece quando não veio sessão.
+  const crmCfg = normalizarCrm(crm)
+  const clienteCrm = crmCfg
+    ? criarClienteCrm({ apiBase, crm: crmCfg, vxToken: () => (sessaoAtual && sessaoAtual.vxToken) || null })
+    : null
 
   // Quem injeta sessão impõe a identidade: não há tela de login para preparar,
   // e o `email` não vale nada ali. Vale só no caminho oposto — sem sessão.
@@ -381,25 +394,7 @@ export function createWidget(options) {
           bridge.call('ice', { iceServers }).catch(() => {})
         }
 
-        // O ramal pode ser atribuído ou trocado sem novo login. Só faz
-        // sentido acompanhar se soubermos para onde perguntar.
-        const tokenApi = sessaoAtual?.vxToken
-        if (apiBase && tokenApi && !ramalWatcher) {
-          ramalWatcher = acompanharRamal({
-            apiBase,
-            token: tokenApi,
-            onConsulta: (buscando) => {
-              bridge.call('extensionStatus', { buscando }).catch(() => {})
-            },
-            onMudanca: (status) => {
-              bridge.call('extensionStatus', { status }).catch(() => {})
-              emit('extension', status)
-            },
-            // 401: o token venceu antes do previsto. Renova na hora; só se
-            // não der vira erro (ver emitirSessao).
-            onErroSessao: () => { sessaoViva.renovarAgora('401') },
-          })
-        }
+        acompanharRamalSePuder()
       }
       // O webphone também descobre sozinho que o token morreu — é ele quem
       // toma o 401 nas consultas de dentro. Mesmo tratamento do nosso aviso,
@@ -476,6 +471,70 @@ export function createWidget(options) {
 
   let revealTimer = null
   let ramalWatcher = null
+  let destruido = false
+
+  /**
+   * O ramal pode ser atribuído ou trocado sem novo login. Só faz sentido
+   * acompanhar com o webphone de pé e uma sessão para perguntar — e a sessão
+   * pode chegar DEPOIS do ready, quando vem do login pelo CRM. Por isso isto
+   * roda nos dois momentos, e só a primeira vez que dá pega.
+   */
+  function acompanharRamalSePuder() {
+    const tokenApi = sessaoAtual?.vxToken
+    if (!apiBase || !tokenApi || ramalWatcher || !bridge.ready) return
+    ramalWatcher = acompanharRamal({
+      apiBase,
+      token: tokenApi,
+      onConsulta: (buscando) => {
+        bridge.call('extensionStatus', { buscando }).catch(() => {})
+      },
+      onMudanca: (status) => {
+        bridge.call('extensionStatus', { status }).catch(() => {})
+        emit('extension', status)
+      },
+      // 401: o token venceu antes do previsto. Renova na hora; só se
+      // não der vira erro (ver emitirSessao).
+      onErroSessao: () => { sessaoViva.renovarAgora('401') },
+    })
+  }
+
+  /** O que o integrador recebe em `crm:status`: nunca token nem credencial SIP. */
+  const avisarCrm = (status, dados) => {
+    const limpo = {}
+    for (const [k, v] of Object.entries(dados || {})) {
+      if (!/token|extension|senha|password|sip/i.test(k)) limpo[k] = v
+    }
+    emit('crm:status', { tipo: clienteCrm.tipo, status, ...limpo })
+  }
+
+  /**
+   * O login rápido pelo CRM. Com `logado`, a sessão entra como num setAuth;
+   * com qualquer outro status, o webphone fica na tela de login e o
+   * integrador sabe por quê.
+   */
+  const entrarPeloCrm = () => clienteCrm.entrar().then((r) => {
+    if (destruido) return { status: 'cancelado' }
+    if (r.sessao) {
+      return api.setAuth(r.sessao).then(() => {
+        avisarCrm('logado', { ramal: r.sessao.ramal, clienteId: r.sessao.clienteId, usuarioCriado: r.sessao.usuarioCriado })
+        return { status: 'logado' }
+      })
+    }
+    avisarCrm(r.status, r.dados)
+    return { status: r.status }
+  }, (err) => {
+    if (!destruido) avisarCrm('erro', { message: (err && err.message) || String(err) })
+    return { status: 'erro' }
+  })
+
+  /** A renovação pelo CRM: token novo do integrador, se ele der, e o mesmo login. */
+  const renovarPeloCrm = async () => {
+    await clienteCrm.renovarToken()
+    const r = await clienteCrm.entrar()
+    if (r.sessao) return r.sessao
+    avisarCrm(r.status, r.dados)
+    throw new Error('o login pelo ' + clienteCrm.nome + ' respondeu ' + r.status)
+  }
 
   /** Aplica no webphone uma sessão vinda do refreshSession. */
   const aplicarRenovada = (nova) => {
@@ -511,7 +570,8 @@ export function createWidget(options) {
   }
 
   const sessaoViva = manterSessao({
-    renovar: refreshSession,
+    // O refreshSession do integrador manda; sem ele, quem renova é o CRM.
+    renovar: refreshSession || (clienteCrm ? renovarPeloCrm : undefined),
     margem: refreshMargin,
     retry: refreshRetry,
     aplicar: aplicarRenovada,
@@ -519,6 +579,8 @@ export function createWidget(options) {
   })
   // O expiresIn conta a partir de agora: é quando o srcdoc grava a validade.
   sessaoViva.programar(sessaoAtual)
+
+  const botoesVivos = new Set()
 
   const api = {
     el: mount,
@@ -604,9 +666,44 @@ export function createWidget(options) {
     setAuth(nova) {
       sessaoAtual = nova
       sessaoViva.programar(nova)
-      return bridge.call('auth', { session: nova })
+      const r = bridge.call('auth', { session: nova })
+      acompanharRamalSePuder()
+      return r
+    },
+
+    /** As rotas do CRM do init, ou null quando o init não trouxe `crm`. */
+    crm: clienteCrm && {
+      get tipo() { return clienteCrm.tipo },
+      entrar: () => entrarPeloCrm(),
+      trocarToken: (t) => clienteCrm.trocarToken(t),
+      podeEntrar: () => clienteCrm.podeEntrar(),
+      status: () => clienteCrm.status(),
+      ativar: (d) => clienteCrm.ativar(d),
+      acao: (n, d) => clienteCrm.acao(n, d),
+    },
+
+    /** Os botões "Ligar pelo WhatsApp" e "Ligar convencional" num elemento da página. */
+    botoes(alvo, opcoes) {
+      const b = criarBotoes({
+        alvo,
+        opcoes,
+        gateway: clienteCrm ? clienteCrm.tipo : 'sdk',
+        webphone: {
+          rotas: () => bridge.call('routes'),
+          escolherRota: (id) => bridge.call('setRoute', { id }),
+          ligar: (numero, meta) => bridge.call('call', { number: numero, meta }),
+          mostrar: () => api.reveal(),
+        },
+        emit,
+      })
+      botoesVivos.add(b)
+      const remover = b.remover
+      b.remover = () => { botoesVivos.delete(b); remover() }
+      return b
     },
     destroy() {
+      destruido = true
+      botoesVivos.forEach((b) => b.remover())
       clearTimeout(revealTimer)
       sessaoViva.parar()
       ramalWatcher?.parar()
@@ -627,6 +724,10 @@ export function createWidget(options) {
     }
   }
   marcarRecentes()
+  // O login rápido sai já: o webphone sobe na tela de login enquanto isso, e
+  // a sessão entra pela ponte quando chegar (a ponte guarda o comando até o
+  // ready). Com sessão injetada, quem integra já decidiu quem entra.
+  if (clienteCrm && !sessaoAtual) entrarPeloCrm()
   btnRecentes.addEventListener('click', () => api.toggleRecents())
   ovRecentes.addEventListener('click', () => api.toggleRecents())
 
