@@ -104,7 +104,7 @@ Chame uma vez, com o `<body>` já existindo. Devolve a instância.
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` exige `hostUrl` e um host publicado |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`. Deve terminar em `/` |
 | `hostUrl` | `string` | domínio oficial | Só em `hosted` |
-| `frame` | `'bar' \| 'none'` | `'bar'` | `'none'` = sem barra de título |
+| `frame` | `'none' \| 'bar'` | `'none'` | Sem barra, igual à extensão (padrão desde a 0.10.0); `'bar'` põe a barra do SDK |
 | `position` | `'bottom-right' \| 'bottom-left' \| 'top-right' \| 'top-left'` | `'bottom-right'` | Canto inicial |
 | `open` | `boolean` | `false` | `false` = começa recolhido na aba |
 | `launcher` | `boolean` | `true` | Exibir a aba lateral |
@@ -126,6 +126,15 @@ da pessoa, `init({ email: 'ana@empresa.com.br' })` entrega a tela preenchida.
   que não existe não vira conta. Formato inválido é ignorado com aviso.
 - `email` é ignorado quando há `session`/`token`, e vale só em `mode: 'srcdoc'`.
 - Sem token, o SDK não acompanha o ramal (`apiBase`); o resto funciona igual.
+
+### Marca: logo trocável por código
+
+`branding` (no init) e `BCVoz.setBranding(branding)` (a qualquer momento, sem
+recarregar). Logo do login: `logo`; do cabeçalho depois do login: `headerLogo`
+(sem ele, `titleLogo`, depois `logo`); da barra: `titleLogo`, só com
+`frame: 'bar'`. O padrão de `frame` é `'none'` desde a 0.10.0 — a janela fica
+igual à da extensão. `setBranding` substitui a marca inteira; o nome nas frases
+só muda recarregando.
 
 ### Dentro de um CRM: `crm` e `BCVoz.botoes()`
 

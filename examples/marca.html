@@ -142,6 +142,7 @@
 
 <p>
   <button class="primario" id="aplicar">Aplicar</button>
+  <button id="aoVivo" title="BCVoz.setBranding(): troca a marca sem recarregar o webphone">Trocar ao vivo</button>
   <button id="abrir">Abrir/fechar janela</button>
   <button id="tema">Alternar tema do webphone</button>
 </p>
@@ -382,6 +383,19 @@
   }
 
   $('aplicar').onclick = aplicar
+  // A mesma marca, sem destruir o webphone: é o que um integrador faz quando a
+  // marca muda com a pessoa logada (troca de cliente, campanha de Natal…).
+  $('aoVivo').onclick = () => {
+    const branding = montarBrand()
+    atualizarPrevias()
+    try {
+      BCVoz.setBranding(branding)
+      $('codigo').textContent = 'BCVoz.setBranding(' + JSON.stringify(branding, (k, v) =>
+        typeof v === 'string' && v.startsWith('data:') ? v.slice(0, 32) + '…' : v, 2) + ')'
+    } catch (e) {
+      aplicar() // ainda não há webphone na página: monta
+    }
+  }
   $('abrir').onclick = () => BCVoz.toggle()
   // Troca o tema pelo caminho de verdade: a API do próprio webphone. Ela emite
   // theme:changed, o SDK ouve e a moldura acompanha — é assim que o logo claro

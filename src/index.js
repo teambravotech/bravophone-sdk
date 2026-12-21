@@ -174,6 +174,13 @@ const BCVoz = {
   },
   logout()            { return requireInstance().bridge.call('logout') },
   /**
+   * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do
+   * `branding` do init (logo, headerLogo, titleLogo, name, palette, links…).
+   * Substitui a marca inteira. O nome nas frases e a troca de destino de link
+   * só mudam recarregando — o SDK avisa no console.
+   */
+  setBranding(branding) { return requireInstance().setBranding(branding) },
+  /**
    * Conta ao webphone o que a página sabe da máquina (hostname, usuário).
    * Vai no REGISTER como X-Bravo-Device-*; se já registrado, reenvia.
    */

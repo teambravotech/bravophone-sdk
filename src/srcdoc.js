@@ -100,9 +100,11 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 
   // White-label: o CSS vem pronto do SDK (ver src/marca.js). Entra antes do
   // bundle para que o logotipo nunca chegue a piscar na tela.
+  // O id é o endereço do BCVoz.setBranding(), que troca esta folha no lugar.
   if (cfg.marcaCss) {
     try {
       var estilo = document.createElement('style');
+      estilo.id = 'bp-marca';
       estilo.textContent = cfg.marcaCss;
       document.head.appendChild(estilo);
     } catch (e) {}

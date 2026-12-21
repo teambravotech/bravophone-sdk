@@ -138,7 +138,7 @@ console.log('\nmarca — o logotipo do login tem versão clara e altura:')
     logo: 'https://x.com/escuro.svg', logoLight: 'https://x.com/claro.svg',
   }))
   check('a arte clara entra sob o atributo do tema',
-    /:root\[data-bp-tema="claro"\] img\.bcvoz-logo\{content:url\("https:\/\/x\.com\/claro\.svg"\)/
+    /:root\[data-bp-tema="claro"\] \.login-screen img\.bcvoz-logo\{content:url\("https:\/\/x\.com\/claro\.svg"\)/
       .test(dois), dois)
   check('e o seletor dela vence o geral por especificidade, não por ordem',
     dois.indexOf('escuro.svg') < dois.indexOf('claro.svg'))
@@ -208,8 +208,11 @@ console.log('\nmarca — o srcdoc aplica antes do bundle:')
     version: '0', parentOrigin: 'https://x.com',
     marca: normalizarMarca({ titleLogo: 'https://x.com/mini.svg', palette: 'teal' }),
   })
-  check('o logotipo da barra não entra no documento do webphone',
-    !soBarra.includes('mini.svg'))
+  // Sem a barra do SDK (o padrão desde a 0.10.0), o cabeçalho do webphone é o
+  // lugar da versão compacta: ela entra lá, e só lá — nunca na tela de login.
+  check('o logotipo da barra entra no documento só para o cabeçalho',
+    soBarra.includes('.webphone-shell-main > header img.bcvoz-logo{content:url(\\"https://x.com/mini.svg\\")') &&
+    !/\.login-screen img\.bcvoz-logo\{content:url\(\\"https:\/\/x\.com\/mini/.test(soBarra))
   check('nem a cor da moldura', !soBarra.includes('--bpw-marca'))
 
   // O estilo entra de fato no documento, e o observador só quando há troca.
@@ -457,8 +460,12 @@ console.log('\nmarca — dois logotipos, um por lugar:')
   check('o logo do login não sobe sozinho para a barra',
     logoDaBarra(normalizarMarca({ logo: INTEIRO })) === null)
   check('sem branding, a barra não recebe logotipo', logoDaBarra(null) === null)
-  check('só titleLogo não mexe no documento do webphone',
-    cssDaMarca(normalizarMarca({ titleLogo: MINI })) === '')
+  {
+    const soMini = cssDaMarca(normalizarMarca({ titleLogo: MINI }))
+    check('só titleLogo: vai para o cabeçalho e não toca o login',
+      soMini.includes('.webphone-shell-main > header img.bcvoz-logo{content:url("' + MINI + '")') &&
+      !soMini.includes('.login-screen'), soMini)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -475,10 +482,10 @@ console.log('\nmarca — o título da janela segue o nome:')
 {
   const widget = await lerArquivo(join(ROOT, 'src/widget.js'), 'utf8')
   check('sem title explícito, o nome do branding vira o título',
-    /marca && marca\.nome !== null \? marca\.nome : 'BCVOZ'/.test(widget))
+    /m && m\.nome !== null \? m\.nome : 'BCVOZ'/.test(widget))
   check('título vazio não renderiza elemento nenhum',
     /\.\.\.\(marcaEl \? \[marcaEl\] : \[\]\)/.test(widget) &&
-    /titulo \? h\('span', \{ class: 'bp-title'/.test(widget))
+    /t \? h\('span', \{ class: 'bp-title'/.test(widget))
   check('e o nome acessível do iframe acompanha',
     /title: titulo \? 'Webphone ' \+ titulo : 'Webphone'/.test(widget))
 }
@@ -506,7 +513,17 @@ function elFalso(tag) {
     hasAttribute(k) { return k in this.attrs },
     appendChild(c) { this.children.push(c); c.parentNode = this; return c },
     append(...cs) { cs.forEach((c) => this.appendChild(c)) },
-    replaceChild() {}, remove() {}, focus() {},
+    replaceChild() {}, focus() {},
+    remove() { const p = this.parentNode; if (p) p.children = p.children.filter((x) => x !== this); this.parentNode = null },
+    replaceWith(n) {
+      const p = this.parentNode
+      if (!p) return
+      p.children = p.children.map((x) => (x === this ? n : x)); n.parentNode = p; this.parentNode = null
+    },
+    insertBefore(n, ref) {
+      const i = this.children.indexOf(ref)
+      this.children.splice(i < 0 ? this.children.length : i, 0, n); n.parentNode = this; return n
+    },
     addEventListener() {}, removeEventListener() {},
     setPointerCapture() {}, releasePointerCapture() {},
     getBoundingClientRect: () => ({ x: 0, y: 0, width: 380, height: 640, top: 0, left: 0 }),
@@ -558,6 +575,50 @@ const achar = (el, pred) => {
 const porClasse = (api, classe) => achar(api.el.shadow, (e) => e.className === classe)
 const folhas = (api) => api.el.shadow.children.filter((e) => e.tagName === 'STYLE')
 
+console.log('\nmarca — o cabeçalho do webphone logado (21/12/2026):')
+{
+  const CAB = '.webphone-shell-main > header img.bcvoz-logo'
+  const LOG = '.login-screen img.bcvoz-logo'
+  const css = (b) => cssDaMarca(normalizarMarca(b))
+  const arte = (texto, lugar) => {
+    const m = texto.split('\n').find((l) => l.startsWith(lugar + '{content:url('))
+    return m ? m.slice(m.indexOf('url("') + 5, m.indexOf('")')) : null
+  }
+
+  const tres = css({ logo: 'https://x.com/inteiro.svg', titleLogo: 'https://x.com/mini.svg', headerLogo: 'https://x.com/cab.svg' })
+  check('headerLogo manda no cabeçalho', arte(tres, CAB) === 'https://x.com/cab.svg', tres)
+  check('e não mexe no login', arte(tres, LOG) === 'https://x.com/inteiro.svg')
+  check('sem headerLogo, o cabeçalho usa a titleLogo',
+    arte(css({ logo: 'https://x.com/inteiro.svg', titleLogo: 'https://x.com/mini.svg' }), CAB) === 'https://x.com/mini.svg')
+  check('sem as duas, o cabeçalho usa a logo do login, como antes',
+    arte(css({ logo: 'https://x.com/inteiro.svg' }), CAB) === 'https://x.com/inteiro.svg')
+
+  const apagado = css({ logo: 'https://x.com/inteiro.svg', headerLogo: false })
+  check('headerLogo: false apaga só o cabeçalho',
+    apagado.includes(CAB + '{display:none!important}') && arte(apagado, LOG) === 'https://x.com/inteiro.svg')
+
+  const claro = css({ headerLogo: 'https://x.com/cab.svg', headerLogoLight: 'https://x.com/cab-claro.svg' })
+  check('headerLogoLight entra sob o tema claro, só no cabeçalho',
+    claro.includes(':root[data-bp-tema="claro"] ' + CAB + '{content:url("https://x.com/cab-claro.svg")') &&
+    !claro.includes(LOG))
+
+  const alto = css({ headerLogo: 'https://x.com/cab.svg', headerLogoHeight: 22 })
+  check('headerLogoHeight é a altura de fato (o 17px do bundle é inline)',
+    alto.includes('height:22px!important'), alto)
+  check('logoHeight no login continua um teto, não altura fixa',
+    !css({ logo: 'https://x.com/i.svg', logoHeight: 30 }).includes(LOG + '{content:url("https://x.com/i.svg")!important;height'))
+
+  const soNome = css({ name: 'Acme' })
+  check('só o nome: escrito no login e no cabeçalho',
+    soNome.includes('.login-screen *:has(> img.bcvoz-logo)::after{content:"Acme"') &&
+    soNome.includes('.webphone-shell-main > header *:has(> img.bcvoz-logo)::before{content:"Acme"'), soNome)
+  check('e a nossa arte sai dos dois', soNome.includes(LOG + '{display:none!important}') && soNome.includes(CAB + '{display:none!important}'))
+  check('nome com headerLogo: a imagem manda no cabeçalho, sem texto',
+    !css({ name: 'Acme', headerLogo: 'https://x.com/cab.svg' }).includes('header *:has(> img.bcvoz-logo)::before'))
+  check('sem branding, nenhuma regra', cssDaMarca(normalizarMarca({})) === '' && cssDaMarca(null) === '')
+  check('headerLogo sozinho já é marca', normalizarMarca({ headerLogo: 'https://x.com/c.svg' }) !== null)
+}
+
 console.log('\nmontagem — marca completa, com os dois logotipos:')
 {
   const api = createWidget({ ...base, branding: {
@@ -590,7 +651,9 @@ console.log('\nmontagem — marca completa, com os dois logotipos:')
   check('o srcdoc leva o INTEIRO para dentro do app',
     frame?.attrs.srcdoc.includes('content:url(\\"https://cdn.acme.com/full.svg\\")'),
     frame?.attrs.srcdoc.slice(0, 0))
-  check('e não leva o mini', !frame?.attrs.srcdoc.includes('mini.svg'))
+  check('e o mini só no cabeçalho', frame?.attrs.srcdoc.includes(
+    '.webphone-shell-main > header img.bcvoz-logo{content:url(\\"https://cdn.acme.com/mini.svg\\")') &&
+    !frame?.attrs.srcdoc.includes('.login-screen img.bcvoz-logo{content:url(\\"https://cdn.acme.com/mini'))
   api.destroy()
 }
 
@@ -703,6 +766,54 @@ console.log('\nmarca — os seletores ainda batem com o host de verdade:')
     check('e para o suporte no WhatsApp', js.includes('chat.whatsapp.com'))
     check('e para o Portal BCVOZ', js.includes('bravotech.teambravotech.com'))
   }
+}
+
+console.log('\nsetBranding — trocar a marca com o webphone aberto:')
+{
+  // Com a barra: é onde a moldura mostra a marca.
+  const api = createWidget({ ...base, frame: 'bar', branding: { name: 'Antiga', palette: 'teal' } })
+  const frame = porClasse(api, 'bp-frame')
+  // O documento do srcdoc, da mesma origem: é nele que a folha da marca mora.
+  const folhaDentro = { id: 'bp-marca', textContent: 'velho' }
+  const head = { filhos: [], appendChild(f) { this.filhos.push(f) } }
+  frame.contentDocument = { head, getElementById: (id) => (id === 'bp-marca' ? folhaDentro : null), createElement: () => ({}) }
+
+  const avisos = []
+  const avisar = console.warn
+  console.warn = (m) => avisos.push(String(m))
+  const r = api.setBranding({ name: 'Nova', titleLogo: 'https://x.com/mini.svg', headerLogo: 'https://x.com/cab.svg', palette: 'indigo' })
+  console.warn = avisar
+
+  check('responde ok', r && r.ok === true)
+  check('a cor da moldura trocou', folhas(api)[1].textContent.includes(`--bpw-marca: ${PALETAS.indigo.color}`), folhas(api)[1].textContent)
+  const img = porClasse(api, 'bp-logo')
+  check('a barra ganhou a titleLogo nova', img && img.attrs.src === 'https://x.com/mini.svg')
+  check('e o título em texto saiu', !porClasse(api, 'bp-title'))
+  check('o nome acessível do iframe acompanha', frame.attrs.title === 'Webphone Nova')
+  check('a folha dentro do webphone foi trocada no lugar',
+    folhaDentro.textContent.includes('.webphone-shell-main > header img.bcvoz-logo{content:url("https://x.com/cab.svg")'), folhaDentro.textContent)
+  check('o nome mudou: avisa que as frases só mudam recarregando', avisos.some((a) => /nome nas frases/.test(a)))
+
+  api.setBranding({})
+  check('marca vazia volta ao de fábrica: a folha da moldura fica vazia', folhas(api)[1].textContent === '')
+  check('e a barra volta a escrever BCVOZ', porClasse(api, 'bp-title') && porClasse(api, 'bp-title').textContent === 'BCVOZ')
+  check('e a folha de dentro fica vazia', folhaDentro.textContent === '')
+}
+{
+  // Sem folha ainda (o init não trouxe marca): a primeira troca cria as duas.
+  const api = createWidget({ ...base })
+  const frame = porClasse(api, 'bp-frame')
+  const criadas = []
+  frame.contentDocument = {
+    head: { appendChild: (f) => criadas.push(f) },
+    getElementById: () => null,
+    createElement: () => ({ id: '', textContent: '' }),
+  }
+  check('sem marca no init, só a folha de fábrica', folhas(api).length === 1)
+  api.setBranding({ logo: 'https://x.com/inteiro.svg', palette: 'teal' })
+  check('a primeira troca cria a folha da moldura', folhas(api).length === 2)
+  check('e a de dentro do webphone, com o id certo',
+    criadas.length === 1 && criadas[0].id === 'bp-marca' && criadas[0].textContent.includes('inteiro.svg'))
 }
 
 console.log(`\n${pass} passaram, ${fail} falharam`)

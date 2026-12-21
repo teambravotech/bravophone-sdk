@@ -9,7 +9,9 @@ import { manterSessao } from './sessao.js'
 import { normalizarEmail } from './login.js'
 import { normalizarCrm, criarClienteCrm } from './crm.js'
 import { criarBotoes } from './botoes.js'
-import { normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc } from './marca.js'
+import {
+  normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, trocasDeLink, nomeNosTextos,
+} from './marca.js'
 
 const DEFAULTS = {
   // 380x640 é a geometria da janela nativa da extensão — o layout do
@@ -74,10 +76,12 @@ export function createWidget(options) {
     // vazio, quer a barra sem título). O default entra depois, porque pode
     // vir do branding.
     title,
-    // 'bar' por padrão: título, indicador de estado e controles visíveis.
-    // 'none' preserva 100% da UI do webphone — sem barra, o arraste vem de
-    // dentro do iframe e só um botão de fechar aparece no hover.
-    frame = 'bar',
+    // 'none' por padrão desde a 0.10.0 (pedido do Vinicius, 21/12/2026): a
+    // janela fica igual à da extensão, com 100% da UI do webphone — o arraste
+    // vem de dentro do iframe e Recentes/fechar aparecem no hover. A marca mora
+    // no cabeçalho do próprio webphone (branding.headerLogo). 'bar' devolve a
+    // barra do SDK, com título, estado e minimizar.
+    frame = 'none',
     // O que arrastar até a borda de cima faz. 'max' é o gesto universal;
     // troque para 'top-half' se preferir as metades verticais no topo.
     dockTop = 'max',
@@ -152,14 +156,16 @@ export function createWidget(options) {
 
   // A marca é validada uma vez, no init: URL torta vira aviso aqui, e não
   // um link quebrado na cara de quem for usar.
-  const marca = normalizarMarca(branding)
+  // `let`: BCVoz.setBranding() troca a marca com o webphone aberto.
+  let marca = normalizarMarca(branding)
 
   // O título da barra segue a mesma marca do resto: quem deu um nome ao
   // branding não deveria ter de repeti-lo aqui. `title` explícito ainda
   // manda, e vazio quer dizer barra sem título — não "volte a escrever BCVOZ".
-  const titulo = title !== undefined
+  const tituloDe = (m) => (title !== undefined
     ? String(title)
-    : (marca && marca.nome !== null ? marca.nome : 'BCVOZ')
+    : (m && m.nome !== null ? m.nome : 'BCVOZ'))
+  const titulo = tituloDe(marca)
 
   const srcdoc = mode === 'srcdoc'
   // Em srcdoc o documento herda a origem do site, então é com ela que a ponte
@@ -193,7 +199,8 @@ export function createWidget(options) {
   // de !important, e o bloco do tema claro continua valendo no tema claro —
   // o que um style inline no host estragaria, por vencer os dois de uma vez.
   const marcaCss = cssDaMarcaNaMoldura(marca)
-  if (marcaCss) shadow.appendChild(h('style', { text: marcaCss }))
+  let folhaDaMoldura = marcaCss ? h('style', { text: marcaCss }) : null
+  if (folhaDaMoldura) shadow.appendChild(folhaDaMoldura)
 
   const geometryDefaults = (() => {
     const { width, height, margin } = DEFAULTS
@@ -229,17 +236,18 @@ export function createWidget(options) {
   btnRecentes.innerHTML = ICONE_RECENTES
   // O logotipo da barra, quando há: uma imagem no lugar do texto. É a versão
   // compacta da marca (titleLogo), não a da tela de login — ver src/marca.js.
-  const barra = logoDaBarra(marca)
-  const marcaEl = barra
-    ? h('img', {
-      class: 'bp-logo', src: barra.escuro,
-      alt: titulo || 'Webphone', draggable: 'false',
-    })
-    : (titulo ? h('span', { class: 'bp-title', text: titulo }) : null)
-  if (barra) {
-    aoTrocarTema = (tema) => { marcaEl.src = tema === 'claro' ? barra.claro : barra.escuro }
+  // Função porque o setBranding() remonta o mesmo elemento.
+  const elementoDaMarca = (m) => {
+    const t = tituloDe(m)
+    const barra = logoDaBarra(m)
+    aoTrocarTema = null
+    if (!barra) return t ? h('span', { class: 'bp-title', text: t }) : null
+    const img = h('img', { class: 'bp-logo', src: barra.escuro, alt: t || 'Webphone', draggable: 'false' })
+    aoTrocarTema = (tema) => { img.src = tema === 'claro' ? barra.claro : barra.escuro }
     aoTrocarTema(mount.getAttribute('data-bp-tema') === 'claro' ? 'claro' : 'escuro')
+    return img
   }
+  let marcaEl = elementoDaMarca(marca)
   const header = h('div', { class: 'bp-header' }, [
     status,
     // Sem título não entra elemento nenhum: um <span> vazio ainda ocuparia o
@@ -580,6 +588,28 @@ export function createWidget(options) {
   // O expiresIn conta a partir de agora: é quando o srcdoc grava a validade.
   sessaoViva.programar(sessaoAtual)
 
+  /**
+   * A folha da marca DENTRO do webphone, trocada no lugar. No srcdoc o
+   * documento do iframe é da mesma origem da página, então o SDK alcança o
+   * <style id="bp-marca"> que o próprio srcdoc criou (ver src/srcdoc.js). Antes
+   * de o documento existir não há o que trocar: o `load` reaplica.
+   */
+  let marcaMudou = false
+  function aplicarMarcaNoWebphone() {
+    marcaMudou = true
+    let doc = null
+    try { doc = frameEl.contentDocument } catch { doc = null }
+    if (!doc || !doc.head) return
+    let folha = doc.getElementById('bp-marca')
+    if (!folha) {
+      folha = doc.createElement('style')
+      folha.id = 'bp-marca'
+      doc.head.appendChild(folha)
+    }
+    folha.textContent = cssDaMarca(marca) || ''
+  }
+  if (srcdoc) frameEl.addEventListener('load', () => { if (marcaMudou) aplicarMarcaNoWebphone() })
+
   const botoesVivos = new Set()
 
   const api = {
@@ -669,6 +699,50 @@ export function createWidget(options) {
       const r = bridge.call('auth', { session: nova })
       acompanharRamalSePuder()
       return r
+    },
+
+    /**
+     * Troca a marca com o webphone aberto, sem recarregá-lo: as cores da
+     * moldura, a barra (com `frame: 'bar'`) e, no srcdoc, os logotipos e o nome
+     * escrito no login e no cabeçalho. Substitui a marca inteira — o que não
+     * vier volta ao de fábrica, como no init.
+     *
+     * O que só muda recarregando, e por isso só avisa: o nome dentro das frases
+     * (o bundle traduz os textos ao subir) e a TROCA de destino de um link
+     * (esconder vale na hora). Recarregar derrubaria uma ligação em curso.
+     */
+    setBranding(novo) {
+      const anterior = marca
+      marca = normalizarMarca(novo)
+
+      const css = cssDaMarcaNaMoldura(marca)
+      if (!folhaDaMoldura) { folhaDaMoldura = h('style'); shadow.appendChild(folhaDaMoldura) }
+      folhaDaMoldura.textContent = css
+
+      const novoEl = elementoDaMarca(marca)
+      if (marcaEl && novoEl) marcaEl.replaceWith(novoEl)
+      else if (marcaEl) marcaEl.remove()
+      else if (novoEl) header.insertBefore(novoEl, recents ? btnRecentes : btnMin)
+      marcaEl = novoEl
+      frameEl.setAttribute('title', tituloDe(marca) ? 'Webphone ' + tituloDe(marca) : 'Webphone')
+
+      if (srcdoc) {
+        aplicarMarcaNoWebphone()
+      } else {
+        const perdidos = soNoSrcdoc(marca)
+        if (perdidos.length) {
+          console.warn("[BCVoz] setBranding: branding." + perdidos.join(', branding.') +
+            " só vale em mode 'srcdoc'. As cores e o titleLogo foram aplicados.")
+        }
+      }
+      if (nomeNosTextos(anterior) !== nomeNosTextos(marca)) {
+        console.warn('[BCVoz] setBranding: o nome nas frases do webphone só muda ao recarregar a página; ' +
+          'no lugar do logotipo ele já mudou.')
+      }
+      if (JSON.stringify(trocasDeLink(anterior)) !== JSON.stringify(trocasDeLink(marca))) {
+        console.warn('[BCVoz] setBranding: trocar o destino de um link só vale ao recarregar; esconder vale já.')
+      }
+      return { ok: true }
     },
 
     /** As rotas do CRM do init, ou null quando o init não trouxe `crm`. */

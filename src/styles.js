@@ -81,9 +81,15 @@ export const WIDGET_CSS = `
 .bp-root.bp-dragging,
 .bp-root.bp-resizing { transition: none; user-select: none; }
 .bp-root.bp-minimized .bp-body,
-.bp-root.bp-minimized /* ---- modo sem moldura (frame:'none', padrao) ----
+.bp-root.bp-minimized .bp-h { display: none; }
+
+/* ---- modo sem moldura (frame:'none', padrao) ----
    A UI do webphone ocupa 100% da janela. Os controles ficam sobrepostos,
-   invisiveis ate o hover, e nunca empurram nem redimensionam o conteudo. */
+   invisiveis ate o hover, e nunca empurram nem redimensionam o conteudo.
+   ESTA REGRA NASCEU MORTA (29/08/2026 a 21/12/2026): o seletor de cima ficou
+   pela metade, colado neste comentario, e virou um so com esta linha —
+   ".bp-root.bp-minimized .bp-root.bp-chromeless .bp-header", que nunca casa.
+   A barra aparecia tambem em frame:'none'. scripts/smoke-moldura.mjs prende. */
 .bp-root.bp-chromeless .bp-header { display: none; }
 .bp-root.bp-chromeless .bp-overlay { display: flex; }
 

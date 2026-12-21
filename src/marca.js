@@ -368,6 +368,11 @@ export function normalizarMarca(marca) {
   const barra = parDeLogos(marca, 'titleLogo', 'titleLogoLight')
   const barraAltura = alturaDe(marca.titleLogoHeight, 24)
 
+  // O cabeçalho do webphone, depois do login: 17px de altura, o mesmo espaço
+  // pequeno da barra. `false` aqui apaga; `null` é "não disse" (ver cabecalhoDe).
+  const cabecalho = parDeLogos(marca, 'headerLogo', 'headerLogoLight')
+  const cabecalhoAltura = alturaDe(marca.headerLogoHeight, 24)
+
   const links = {}
   // `links: false` é o atalho para "tire os três".
   const pedido = marca.links === false
@@ -381,12 +386,12 @@ export function normalizarMarca(marca) {
 
   const cores = coresDe(marca)
 
-  if (nome === null && logo === null && barra === null && !Object.keys(links).length &&
-      !Object.keys(cores).length && !barraAltura && !logoAltura) return null
+  if (nome === null && logo === null && barra === null && cabecalho === null && !Object.keys(links).length &&
+      !Object.keys(cores).length && !barraAltura && !logoAltura && !cabecalhoAltura) return null
 
   return {
     nome, logo, logoClaro: typeof logoClaro === 'string' ? logoClaro : null, logoAltura,
-    barra: barra || null, barraAltura, links, cores,
+    barra: barra || null, barraAltura, cabecalho, cabecalhoAltura, links, cores,
   }
 }
 
@@ -400,8 +405,67 @@ export function soNoSrcdoc(marca) {
   const campos = []
   if (marca.nome !== null) campos.push('name')
   if (marca.logo !== null) campos.push('logo')
+  if (marca.cabecalho !== null && marca.cabecalho !== undefined) campos.push('headerLogo')
   if (Object.keys(marca.links).length) campos.push('links')
   return campos
+}
+
+const LUGAR_LOGIN = '.login-screen'
+const LUGAR_CABECALHO = '.webphone-shell-main > header'
+
+/**
+ * A imagem da tela de login: o par `{escuro, claro}`, `false` (apagar) ou
+ * `null` (a de fábrica). Pedir um nome sem imagem apaga a nossa.
+ */
+function imagemDoLogin(marca) {
+  if (marca.logo) return { escuro: marca.logo, claro: marca.logoClaro || marca.logo }
+  if (marca.logo === false || marca.nome !== null) return false
+  return null
+}
+
+/**
+ * A imagem do cabeçalho, pela ordem: `headerLogo` (dita para este lugar),
+ * `titleLogo` (a versão compacta, que era da barra — sem a barra, é aqui que
+ * ela cabe) e, sem nenhuma das duas, a mesma decisão do login.
+ *
+ * @returns {{escuro: string, claro: string}|false|null}
+ */
+export function cabecalhoDe(marca) {
+  if (!marca) return null
+  if (marca.cabecalho === false) return false
+  if (marca.cabecalho) return marca.cabecalho
+  if (marca.barra) return marca.barra
+  return imagemDoLogin(marca)
+}
+
+/**
+ * As regras de um lugar: trocar a arte (por tema), apagar, ou só a altura.
+ *
+ * `teto` e `fixa` são alturas diferentes de propósito. No login, `logoHeight`
+ * sempre foi um TETO (max-height) sobre os 28px do bundle — mudar isso agora
+ * mexeria na tela de quem já usa. No cabeçalho, `headerLogoHeight` é a altura
+ * de fato: os 17px do bundle são inline, e só um !important os troca.
+ */
+function regrasDoLogo(lugar, imagem, { teto = null, fixa = null } = {}) {
+  const tamanho = (fixa ? 'height:' + fixa + 'px!important;max-height:' + fixa + 'px;' : '') +
+    (teto && !fixa ? 'max-height:' + teto + 'px;' : '')
+  const sel = lugar + ' img.bcvoz-logo'
+  if (imagem === false) return [sel + '{display:none!important}']
+  if (imagem && typeof imagem === 'object') {
+    // `content` troca a imagem no lugar, sem tocar no layout em volta. O
+    // `height` do bundle é inline; a altura pedida precisa de !important.
+    const r = [sel + '{content:url("' + cssSeguro(imagem.escuro) + '")!important;' + tamanho +
+      'width:auto;object-fit:contain}']
+    // O tema claro pede a outra arte. O atributo do tema mora no :root do
+    // documento do webphone, e o seletor com ele vence o de cima por
+    // especificidade — a ordem aqui não precisa ser confiada.
+    if (imagem.claro && imagem.claro !== imagem.escuro) {
+      r.push(':root[data-bp-tema="claro"] ' + sel + '{content:url("' + cssSeguro(imagem.claro) + '")!important}')
+    }
+    return r
+  }
+  // A nossa arte, no tamanho que o integrador pediu.
+  return tamanho ? [sel + '{' + tamanho + 'width:auto;object-fit:contain}'] : []
 }
 
 /**
@@ -417,38 +481,40 @@ export function cssDaMarca(marca) {
   const regras = []
   const altura = marca.logoAltura || 44
 
-  // Três caminhos para o mesmo espaço: imagem, nome escrito, ou nada. Pedir
-  // um nome (ou `name: ''`) já implica tirar o logotipo — ninguém quer os
-  // dois empilhados.
-  if (marca.logo) {
-    // `content` troca a imagem no lugar, sem tocar no layout em volta.
-    regras.push('img.bcvoz-logo{content:url("' + cssSeguro(marca.logo) + '")!important;' +
-      'max-height:' + altura + 'px;width:auto;object-fit:contain}')
-    // O tema claro pede a outra arte. O atributo do tema mora no :root do
-    // documento do webphone, e o seletor com ele vence o de cima por
-    // especificidade — a ordem aqui não precisa ser confiada.
-    if (marca.logoClaro) {
-      regras.push(':root[data-bp-tema="claro"] img.bcvoz-logo{' +
-        'content:url("' + cssSeguro(marca.logoClaro) + '")!important}')
-    }
-  } else if (marca.logo === false || marca.nome !== null) {
-    regras.push('img.bcvoz-logo{display:none!important}')
-  } else if (marca.logoAltura) {
-    // Altura sem troca de arte: é o nosso logotipo, no tamanho que o
-    // integrador pediu.
-    regras.push('img.bcvoz-logo{max-height:' + altura + 'px;width:auto;object-fit:contain}')
-  }
+  // DOIS LUGARES, DUAS REGRAS (21/12/2026). O bundle desenha `img.bcvoz-logo`
+  // na tela de login (28px) e no cabeçalho do webphone logado (17px). Uma regra
+  // só para os dois punha o logotipo por extenso num espaço de 17px — e, sem a
+  // barra do SDK, o cabeçalho passou a ser o único lugar da marca depois do
+  // login. As classes dos contêineres não são minificadas: `.login-screen` e
+  // `.webphone-shell-main > header`.
 
-  // Imagem e nome disputam o mesmo espaço; a imagem manda. O nome não se
-  // perde: ele continua valendo no título da janela e nos textos.
+  // Login: três caminhos para o mesmo espaço — imagem, nome escrito, ou nada.
+  // Pedir um nome (ou `name: ''`) já implica tirar o logotipo: ninguém quer os
+  // dois empilhados.
+  const login = imagemDoLogin(marca)
+  // Com arte trocada o teto é o de sempre (44px, ou logoHeight); com a nossa,
+  // só quando o integrador pediu uma altura.
+  regras.push(...regrasDoLogo(LUGAR_LOGIN, login, { teto: login ? altura : marca.logoAltura }))
   if (marca.nome && !marca.logo) {
     // O texto entra no PAI do logotipo: um <img> é elemento substituído e não
     // desenha ::before/::after. `:has()` é o que permite subir um nível sem
     // JavaScript — e sem ele o espaço só fica vazio, que é o pior caso aceito.
-    regras.push('.login-screen *:has(> img.bcvoz-logo)::after{' +
+    regras.push(LUGAR_LOGIN + ' *:has(> img.bcvoz-logo)::after{' +
       'content:"' + cssSeguro(marca.nome) + '";' +
       'font:700 17px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;' +
       'letter-spacing:.01em;color:currentColor}')
+  }
+
+  // Cabeçalho: a logo pequena (headerLogo → titleLogo → a do login).
+  const cab = cabecalhoDe(marca)
+  regras.push(...regrasDoLogo(LUGAR_CABECALHO, cab, { fixa: marca.cabecalhoAltura || null }))
+  if (marca.nome && !(cab && typeof cab === 'object')) {
+    // ::before, e não ::after: no cabeçalho o logotipo é o PRIMEIRO filho, e
+    // depois dele vêm o espaçador e o indicador de presença.
+    regras.push(LUGAR_CABECALHO + ' *:has(> img.bcvoz-logo)::before{' +
+      'content:"' + cssSeguro(marca.nome) + '";' +
+      'font:700 13px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;' +
+      'letter-spacing:.01em;color:currentColor;white-space:nowrap}')
   }
 
   const escondidos = Object.keys(LINKS).filter((k) => marca.links[k] === false)

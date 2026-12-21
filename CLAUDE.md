@@ -55,8 +55,6 @@ Duas coisas que o tipo documenta e que todo cliente novo erra:
 
 ## Dívida conhecida
 
-`types/index.d.ts` tem **dois** blocos de comentário para `frame` (um diz que o
-padrão é `'none'`, o outro `'bar'`) e `reveal()`/`isOpen` aparecem duplicados nas
-interfaces. Isso não quebra a compilação, mas um dos dois comentários de `frame`
-está errado. Confira no código antes de responder qual é o padrão — não repita
-o comentário.
+`reveal()`/`isOpen` aparecem duplicados nas interfaces de `types/index.d.ts`.
+Isso não quebra a compilação. (Os dois comentários de `frame` que se
+contradiziam viraram um só na 0.10.0, quando o padrão passou a `'none'`.)

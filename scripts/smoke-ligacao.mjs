@@ -210,6 +210,10 @@ function montarJanela(opts = {}) {
   const eventos = []
   const w = createWidget({
     version: '0.0.0', mode: 'hosted', hostUrl: HOST + '/index.html',
+    // Com barra: é nela que existe "minimizar", e boa parte destes casos é
+    // sobre a janela minimizada. O padrão virou 'none' na 0.10.0; o caso sem
+    // barra está explícito mais abaixo.
+    frame: 'bar',
     emit: (n) => eventos.push(n), ...opts,
   })
   const todos = []

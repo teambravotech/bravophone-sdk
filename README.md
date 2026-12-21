@@ -993,6 +993,45 @@ BCVoz.init({
 ignorada com aviso no console — vale como cerca contra erro de digitação, não
 como segurança: a página é sua.
 
+#### Três lugares para a logo: o login, o cabeçalho e a barra
+
+Desde a 0.10.0 a janela abre **sem a barra do SDK**, igual à da extensão
+(`frame: 'none'`; `frame: 'bar'` devolve a barra). Então, depois do login, a
+marca mora no **cabeçalho do webphone**, um espaço de 17px no alto:
+
+```js
+BCVoz.init({
+  branding: {
+    logo:       'https://cdn.acme.com/logotipo.svg', // tela de login: a marca inteira
+    headerLogo: 'https://cdn.acme.com/simbolo.svg',  // cabeçalho, depois do login
+  },
+})
+```
+
+| chave | onde | padrão |
+|---|---|---|
+| `logo` · `logoLight` · `logoHeight` | tela de login, acima do "Entrar" | 44px (teto) |
+| `headerLogo` · `headerLogoLight` · `headerLogoHeight` | cabeçalho do webphone, depois do login | 17px |
+| `titleLogo` · `titleLogoLight` · `titleLogoHeight` | barra de título, com `frame: 'bar'` | 16px |
+
+Sem `headerLogo`, o cabeçalho usa o `titleLogo` (a versão compacta da marca);
+sem os dois, o `logo` do login. `headerLogo: false` deixa o espaço vazio. Com
+`name` e sem imagem, o nome vai escrito no login **e** no cabeçalho.
+
+#### Trocar a marca por código, com o webphone aberto
+
+```js
+BCVoz.setBranding({ headerLogo: 'https://cdn.acme.com/simbolo-natal.svg', palette: 'teal' })
+```
+
+O mesmo objeto do `branding`, e ele **substitui** a marca inteira: o que não
+vier volta ao de fábrica. Logotipos, cores, o nome no lugar do logotipo e os
+links escondidos mudam na hora, sem recarregar — uma ligação em curso não cai.
+Duas coisas só mudam recarregando, e o SDK avisa no console: o nome **dentro
+das frases** ("Acesse seu webphone…", que o webphone traduz ao subir) e a
+**troca de destino** de um link (esconder vale na hora). No `mode: 'hosted'`
+só a moldura (cores e `titleLogo`) muda, como no init.
+
 #### Dois logotipos: o da tela e o da barra
 
 A barra de título da janela tem 36px de altura e lê o logotipo a 16px. Um

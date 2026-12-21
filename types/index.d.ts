@@ -113,6 +113,20 @@ export interface BCVozBranding {
   /** Altura do `titleLogo`, em px. Padrão: 16; o máximo útil é 24. */
   titleLogoHeight?: number
   /**
+   * O logotipo do CABEÇALHO do webphone, depois do login: o espaço de 17px no
+   * alto da janela. Sem a barra do SDK (`frame: 'none'`, o padrão), é o lugar
+   * da marca enquanto a pessoa usa o webphone. `false` deixa o espaço vazio.
+   *
+   * Sem ele, o cabeçalho usa o `titleLogo` (a versão compacta); sem os dois, o
+   * `logo` da tela de login. Com `name` e sem imagem, o nome vai escrito.
+   * Só em `mode: 'srcdoc'`.
+   */
+  headerLogo?: string | false
+  /** A arte do `headerLogo` para o tema claro. Sem ela, vale o `headerLogo`. */
+  headerLogoLight?: string
+  /** Altura do `headerLogo`, em px. Padrão: 17 (o do webphone); máximo 24. */
+  headerLogoHeight?: number
+  /**
    * Uma paleta sugerida, que define `color`, `colorHover`, `surface` e
    * `surfaceLight` de uma vez — em combinações já conferidas de contraste.
    * Ver `BCVoz.palettes`. Campo avulso informado à parte vence o da paleta.
@@ -328,15 +342,14 @@ export interface BCVozOptions {
    */
   title?: string
   /**
-   * Moldura da janela. Padrão: `'none'`.
-   * - `'none'`: sem barra de título — a UI do webphone ocupa 100% da janela e o
-   *   arraste acontece pelo próprio app. Só um botão de fechar no hover.
-   * - `'bar'`: adiciona barra com título, indicador de estado, minimizar e fechar.
-   */
-  /**
-   * Moldura da janela. Padrão: `'bar'` — título, estado e controles visíveis.
-   * `'none'` preserva 100% da UI do webphone: sem barra, o arraste acontece
-   * pelo próprio app e só um botão de fechar aparece no hover.
+   * Moldura da janela. Padrão: `'none'` desde a 0.10.0 — a janela fica igual à
+   * da extensão.
+   * - `'none'`: sem barra de título. A UI do webphone ocupa 100% da janela, o
+   *   arraste acontece pelo próprio app, e os botões de Recentes e fechar
+   *   aparecem no hover. A marca fica no cabeçalho do webphone
+   *   (`branding.headerLogo`).
+   * - `'bar'`: a barra do SDK em cima, com título (ou `branding.titleLogo`),
+   *   indicador de estado, Recentes, minimizar e fechar. Era o padrão até a 0.9.
    */
   frame?: 'none' | 'bar'
   /**
@@ -508,6 +521,8 @@ export interface BCVozInstance {
   readonly recentsOpen: boolean
   readonly geometry: Geometry
   setAuth(session: BCVozSession): Promise<{ ok: true }>
+  /** Troca a marca com o webphone aberto. Ver `BCVozAPI.setBranding`. */
+  setBranding(branding: BCVozBranding): { ok: true }
   /** As rotas do CRM do init, ou null sem `crm`. */
   readonly crm: BCVozCrmAPI | null
   botoes(alvo: Element | string, opcoes?: BCVozBotoesOpcoes): BCVozBotoes
@@ -558,6 +573,14 @@ export interface BCVozAPI {
   setRoute(id: string): Promise<{ ok: true; selected: BCVozRoute | null; prefix: string }>
   setAuth(session: BCVozSession | string): Promise<{ ok: true }>
   logout(): Promise<{ ok: true }>
+  /**
+   * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do
+   * `branding` do init. Substitui a marca inteira (o que não vier volta ao de
+   * fábrica). Logotipos, cores, nome no lugar do logotipo e links escondidos
+   * mudam na hora; o nome dentro das frases e a troca de destino de um link só
+   * mudam recarregando — o SDK avisa no console.
+   */
+  setBranding(branding: BCVozBranding): { ok: true }
   /** Informa (ou troca) o hostname/usuário enviados no REGISTER. */
   setDevice(info: BCVozDevice): Promise<{ ok: true; headers: number }>
 
