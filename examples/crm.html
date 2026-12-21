@@ -22,10 +22,10 @@
 </head>
 <body>
 <main>
-  <h1>Login rápido e botões de um CRM</h1>
+  <h1>Login rápido com o token do CRM</h1>
   <p class="sub">
-    O CRM entrega o token da pessoa no <code>init({ crm })</code>; o SDK entra sozinho e põe os botões de ligar
-    na conversa. Nesta página o servidor do BCVOZ é <b>simulado</b> (nenhum pedido sai daqui) e o webphone é o
+    O CRM entrega o token da pessoa no <code>init({ crm })</code>; o SDK entra sozinho com ele. Os botões de ligar
+    no CRM vêm do núcleo da extensão: veja <code>crm-zpro.html</code>. Nesta página o servidor do BCVOZ é <b>simulado</b> (nenhum pedido sai daqui) e o webphone é o
     de teste (<code>host/mock.html</code>, em <code>npm run dev</code>).
   </p>
 
@@ -64,7 +64,6 @@
         <b id="contato">Maria Souza</b>
         <small>+55 83 99999-0000 · canal <span id="canal">API - 7183</span></small>
       </div>
-      <div id="botoes"></div>
     </div>
   </section>
 
@@ -108,10 +107,8 @@
     return responder({ ok: false, message: 'rota não simulada' }, 404)
   }
 
-  let botoes = null
   document.getElementById('iniciar').onclick = () => {
     BCVoz.destroy()
-    botoes = null
     const tipo = document.getElementById('tipo').value
     BCVoz.on('*', ({ event, payload }) => { if (!['resize', 'state'].includes(event)) log('★', event, payload ?? '') })
     BCVoz.init({
@@ -121,14 +118,10 @@
       open: true,
       crm: {
         tipo,
+        adaptador: false, // só o login com token; o núcleo da extensão está em crm-zpro.html
         token: document.getElementById('token').value,
         ...(tipo === 'zpro' ? { apiHost: 'https://api.zpro.simulado' } : {}),
       },
-    })
-    botoes = BCVoz.botoes('#botoes', {
-      telefone: '5583999990000',
-      nome: document.getElementById('contato').textContent,
-      canal: { id: 'canal-1', nome: document.getElementById('canal').textContent },
     })
   }
 </script>

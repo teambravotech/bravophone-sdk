@@ -115,6 +115,36 @@
     })
   }
 
+  // OUTRO DOCUMENTO DA MESMA ORIGEM GRAVOU (0.10.0). Nos CRMs, o núcleo da
+  // extensão roda na PÁGINA (host/crm/<id>.js, src/crm/pagina.js no SDK) e grava
+  // a sessão do login rápido nestas mesmas chaves — o iframe do srcdoc tem a
+  // origem da página, então é o mesmo localStorage. Mas o onChanged daqui só
+  // disparava para quem gravou AQUI, e o webphone não percebia a sessão nova:
+  // a pessoa entrava pelo CRM e o webphone continuava na tela de login. O
+  // evento `storage` do navegador é justamente o aviso de que outro documento
+  // da origem mudou uma chave.
+  function parseCru(raw) {
+    if (raw === null || raw === undefined) return undefined
+    try { return JSON.parse(raw) } catch (_) { return raw }
+  }
+  // Defensivo: há quem rode este shim numa janela sem eventos (os testes, o app
+  // nativo antigo); lá não existe outro documento para ouvir.
+  if (typeof window.addEventListener === 'function') window.addEventListener('storage', function (e) {
+    if (!e || !e.key || e.key.indexOf(PREFIX) !== 0) return
+    var resto = e.key.slice(PREFIX.length)
+    var i = resto.indexOf('.')
+    if (i <= 0) return
+    var area = resto.slice(0, i)
+    var key = resto.slice(i + 1)
+    var mudou = {}
+    var antes = parseCru(e.oldValue)
+    var depois = parseCru(e.newValue)
+    mudou[key] = {}
+    if (antes !== undefined) mudou[key].oldValue = antes
+    if (depois !== undefined) mudou[key].newValue = depois
+    fireStorage(mudou, area)
+  })
+
   function makeEvent(bucket) {
     return {
       addListener: function (fn) { if (bucket.indexOf(fn) === -1) bucket.push(fn) },

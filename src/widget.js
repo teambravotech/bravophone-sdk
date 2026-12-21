@@ -3,12 +3,13 @@ import { makeDraggable, loadGeometry, clamp } from './draggable.js'
 import { createBridge } from './bridge.js'
 import { makeLauncher, loadLauncherState, clampY } from './launcher.js'
 import { ICONS, DEFAULT_ICON, GRIP_ICON } from './icons.js'
-import { buildSrcdoc } from './srcdoc.js'
+import { buildSrcdoc, hostBase as baseNoCdn } from './srcdoc.js'
 import { acompanharRamal } from './ramal.js'
 import { manterSessao } from './sessao.js'
 import { normalizarEmail } from './login.js'
 import { normalizarCrm, criarClienteCrm } from './crm.js'
-import { criarBotoes } from './botoes.js'
+import { adaptadorDaPagina, idsDosBotoes, idsDoLogarCom } from './crm/adaptadores.js'
+import { criarChromeDaPagina, carregarCrm } from './crm/pagina.js'
 import {
   normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, trocasDeLink, nomeNosTextos,
 } from './marca.js'
@@ -126,9 +127,11 @@ export function createWidget(options) {
     // e o intervalo entre tentativas que falharam. Ver sessao.js.
     refreshMargin,
     refreshRetry,
-    // O login rápido pelo CRM em que o webphone está embutido: { tipo, token,
-    // …extras }. Sem `session`, o SDK troca o token da pessoa no CRM por uma
-    // sessão do BCVOZ, como a extensão faz. Ver src/crm.js.
+    // O CRM em que o webphone está embutido. 'auto' (ou o id) roda o núcleo e o
+    // adaptador DA EXTENSÃO na página (src/crm/): botões, login rápido, troca de
+    // usuário, "Logar com" — a extensão já sabe onde fica cada coisa em cada CRM.
+    // { tipo, token } soma o login com o token que o próprio CRM entrega
+    // (src/crm.js). { botoes: { whatsapp: false } } esconde um botão.
     crm,
     // false (padrão): o tamanho fica travado em 380x640 — sem alças nas
     // bordas e sem encaixe ao arrastar. A janela continua arrastável. A largura
@@ -143,11 +146,20 @@ export function createWidget(options) {
   // A sessão em vigor. Começa com a do init e muda a cada renovação ou setAuth.
   let sessaoAtual = session || (token ? { vxToken: token } : null)
 
-  // O CRM vale mesmo com sessão injetada: status, ativar e os botões usam o
-  // cliente dele. O login rápido é que só acontece quando não veio sessão.
-  const crmCfg = normalizarCrm(crm)
+  // `crm: 'auto'` (ou um id) vira { tipo }; o objeto vale como veio.
+  const crmPedido = typeof crm === 'string' ? { tipo: crm }
+    : (crm && typeof crm === 'object' ? crm : null)
+  // O login com o token entregue pelo CRM (src/crm.js) só existe com token. O
+  // CRM vale mesmo com sessão injetada: status e ativar usam o cliente dele.
+  const crmCfg = crmPedido && crmPedido.token ? normalizarCrm(crmPedido) : null
+  // A sessão que o núcleo da extensão abre pelo login rápido mora só no
+  // armazenamento do webphone; status/ativar a leem de lá quando não houver
+  // uma injetada.
+  const vxDoArmazem = () => {
+    try { const v = JSON.parse(localStorage.getItem('bp.local.bravophoneVxToken') || 'null'); return v || null } catch { return null }
+  }
   const clienteCrm = crmCfg
-    ? criarClienteCrm({ apiBase, crm: crmCfg, vxToken: () => (sessaoAtual && sessaoAtual.vxToken) || null })
+    ? criarClienteCrm({ apiBase, crm: crmCfg, vxToken: () => (sessaoAtual && sessaoAtual.vxToken) || vxDoArmazem() })
     : null
 
   // Quem injeta sessão impõe a identidade: não há tela de login para preparar,
@@ -610,7 +622,115 @@ export function createWidget(options) {
   }
   if (srcdoc) frameEl.addEventListener('load', () => { if (marcaMudou) aplicarMarcaNoWebphone() })
 
-  const botoesVivos = new Set()
+  // ---- o núcleo da extensão na página do CRM (src/crm/) ----
+
+  const MSG_SEM_TOKEN = (m) => 'BCVoz.crm.' + m + '() precisa de crm.token: o núcleo da extensão entra pelo CRM ' +
+    'sozinho, mas as rotas do servidor pedem o token da pessoa.'
+  const semToken = (m) => Promise.reject(new Error(MSG_SEM_TOKEN(m)))
+
+  // Qual adaptador roda. Só no srcdoc: no hospedado o webphone é de outra
+  // origem e não enxerga a sessão que o núcleo grava na página.
+  let idAdaptador = null
+  if (crmPedido && crmPedido.adaptador !== false) {
+    if (!srcdoc) {
+      console.warn("[BCVoz] crm: o núcleo da extensão só roda em mode 'srcdoc' (o padrão): no hospedado o webphone " +
+        'não enxerga a sessão que ele abre. Os botões e o login rápido do CRM ficam de fora.')
+    } else {
+      idAdaptador = adaptadorDaPagina(window.location.hostname, crmPedido.tipo || 'auto')
+      if (!idAdaptador) console.warn('[BCVoz] crm: tipo desconhecido "' + crmPedido.tipo + '" — nenhum adaptador carregado.')
+    }
+  }
+
+  let botoesCfg = { whatsapp: true, convencional: true, logarCom: true, ...((crmPedido && crmPedido.botoes) || {}) }
+  let folhaDosBotoes = null
+
+  /**
+   * Esconder um botão do núcleo não pode tirá-lo do DOM nem pô-lo em
+   * display:none: `ligar()` aciona ESTE botão, e o núcleo abre o menu de números
+   * embaixo dele (getBoundingClientRect). Então ele fica invisível e fora do
+   * fluxo, mas com posição — que o botao() do integrador ajusta.
+   */
+  function pintarBotoesDoCrm() {
+    if (!idAdaptador) return
+    const ids = idsDosBotoes(idAdaptador)
+    const lc = idsDoLogarCom(idAdaptador)
+    const invisivel = '{position:fixed!important;opacity:0!important;pointer-events:none!important;' +
+      'width:1px!important;height:1px!important;min-width:0!important;overflow:hidden!important;' +
+      'margin:0!important;padding:0!important;border:0!important}'
+    const regras = []
+    if (botoesCfg.whatsapp === false) regras.push('#' + ids.whatsapp + invisivel)
+    if (botoesCfg.convencional === false) regras.push('#' + ids.convencional + invisivel)
+    if (botoesCfg.logarCom === false) regras.push('#' + lc.botao + ',#' + lc.fechar + '{display:none!important}')
+    if (!folhaDosBotoes) {
+      folhaDosBotoes = document.createElement('style')
+      folhaDosBotoes.setAttribute('data-bcvoz-crm-botoes', idAdaptador)
+      ;(document.head || document.documentElement).appendChild(folhaDosBotoes)
+    }
+    folhaDosBotoes.textContent = regras.join('\n')
+  }
+
+  /** Liga pela regra do botão do núcleo, para a conversa aberta no CRM. */
+  function ligarPeloCrm(tipo, opcoes = {}) {
+    if (!idAdaptador) return Promise.reject(new Error('BCVoz.crm.ligar(): o núcleo da extensão não está rodando nesta página.'))
+    if (tipo !== 'whatsapp' && tipo !== 'convencional') {
+      return Promise.reject(new Error('BCVoz.crm.ligar(): use "whatsapp" ou "convencional".'))
+    }
+    const b = document.getElementById(idsDosBotoes(idAdaptador)[tipo])
+    if (!b) return Promise.reject(new Error('BCVoz.crm.ligar(): não há conversa aberta no CRM (o botão do núcleo não está na tela).'))
+    if (b.getAttribute('aria-disabled') === 'true') {
+      return Promise.reject(new Error(b.getAttribute('data-bp-motivo') || 'este botão está desligado agora'))
+    }
+    // O clique direito é o "trocar o número" do núcleo: abre o menu sempre.
+    b.dispatchEvent(new MouseEvent(opcoes.trocar ? 'contextmenu' : 'click', { bubbles: true, cancelable: true }))
+    return Promise.resolve({ ok: true })
+  }
+
+  /** Um botão do integrador que liga como o nosso. Devolve a função que o desliga. */
+  function botaoDoIntegrador(el, tipo, opcoes = {}) {
+    const alvo = typeof el === 'string' ? document.querySelector(el) : el
+    if (!alvo || typeof alvo.addEventListener !== 'function') throw new Error('BCVoz.crm.botao(): elemento não encontrado')
+    const aoClicar = (ev, trocar) => {
+      ev.preventDefault()
+      // O menu de números abre embaixo do botão do núcleo: se ele estiver
+      // escondido, leva-o para o canto do botão do integrador antes.
+      const b = idAdaptador && document.getElementById(idsDosBotoes(idAdaptador)[tipo])
+      if (b && botoesCfg[tipo] === false && alvo.getBoundingClientRect) {
+        const r = alvo.getBoundingClientRect()
+        b.style.setProperty('left', Math.round(r.right - 1) + 'px', 'important')
+        b.style.setProperty('top', Math.round(r.bottom - 1) + 'px', 'important')
+      }
+      ligarPeloCrm(tipo, { ...opcoes, trocar: trocar || opcoes.trocar }).catch((err) => emit('error', { message: err.message }))
+    }
+    const clique = (ev) => aoClicar(ev, false)
+    const direito = (ev) => aoClicar(ev, true)
+    alvo.addEventListener('click', clique)
+    alvo.addEventListener('contextmenu', direito)
+    return () => { alvo.removeEventListener('click', clique); alvo.removeEventListener('contextmenu', direito) }
+  }
+
+  // O `chrome` que o núcleo e o adaptador enxergam (src/crm/pagina.js).
+  let chromeDoCrm = null
+  if (idAdaptador) {
+    const base = hostBase || baseNoCdn(version)
+    chromeDoCrm = criarChromeDaPagina({
+      armazem: localStorage,
+      janela: window,
+      base,
+      versao: version,
+      emit,
+      webphone: {
+        rotas: () => bridge.call('routes'),
+        escolherRota: (id) => bridge.call('setRoute', { id }),
+        ligar: (numero, meta) => bridge.call('call', { number: numero, meta }),
+        mostrar: () => abrirParaLigacao(),
+      },
+    })
+    window.__bcvozChrome = chromeDoCrm
+    pintarBotoesDoCrm()
+    carregarCrm({ id: idAdaptador, base })
+      .then(() => emit('crm:pronto', { tipo: idAdaptador, extensao: window.__bcvozCrmExtensao || null }))
+      .catch((err) => emit('error', { message: 'crm: ' + err.message }))
+  }
 
   const api = {
     el: mount,
@@ -745,39 +865,29 @@ export function createWidget(options) {
       return { ok: true }
     },
 
-    /** As rotas do CRM do init, ou null quando o init não trouxe `crm`. */
-    crm: clienteCrm && {
-      get tipo() { return clienteCrm.tipo },
-      entrar: () => entrarPeloCrm(),
-      trocarToken: (t) => clienteCrm.trocarToken(t),
-      podeEntrar: () => clienteCrm.podeEntrar(),
-      status: () => clienteCrm.status(),
-      ativar: (d) => clienteCrm.ativar(d),
-      acao: (n, d) => clienteCrm.acao(n, d),
+    /**
+     * O CRM do init, ou null sem `crm`. As rotas do servidor (podeEntrar,
+     * status, ativar, acao, entrar, trocarToken) precisam do `crm.token`; os
+     * botões e o ligar() são do núcleo da extensão, que roda na página.
+     */
+    crm: crmPedido && {
+      get tipo() { return idAdaptador || (clienteCrm && clienteCrm.tipo) || null },
+      entrar: () => (clienteCrm ? entrarPeloCrm() : semToken('entrar')),
+      trocarToken: (t) => { if (!clienteCrm) throw new Error(MSG_SEM_TOKEN('trocarToken')); clienteCrm.trocarToken(t) },
+      podeEntrar: () => (clienteCrm ? clienteCrm.podeEntrar() : semToken('podeEntrar')),
+      status: () => (clienteCrm ? clienteCrm.status() : semToken('status')),
+      ativar: (d) => (clienteCrm ? clienteCrm.ativar(d) : semToken('ativar')),
+      acao: (n, d) => (clienteCrm ? clienteCrm.acao(n, d) : semToken('acao')),
+      /** Mostra ou esconde cada botão do núcleo: { whatsapp, convencional, logarCom }. */
+      botoes: (cfg) => { botoesCfg = { ...botoesCfg, ...(cfg || {}) }; pintarBotoesDoCrm() },
+      ligar: (tipo, opcoes) => ligarPeloCrm(tipo, opcoes),
+      botao: (el, tipo, opcoes) => botaoDoIntegrador(el, tipo, opcoes),
     },
 
-    /** Os botões "Ligar pelo WhatsApp" e "Ligar convencional" num elemento da página. */
-    botoes(alvo, opcoes) {
-      const b = criarBotoes({
-        alvo,
-        opcoes,
-        gateway: clienteCrm ? clienteCrm.tipo : 'sdk',
-        webphone: {
-          rotas: () => bridge.call('routes'),
-          escolherRota: (id) => bridge.call('setRoute', { id }),
-          ligar: (numero, meta) => bridge.call('call', { number: numero, meta }),
-          mostrar: () => api.reveal(),
-        },
-        emit,
-      })
-      botoesVivos.add(b)
-      const remover = b.remover
-      b.remover = () => { botoesVivos.delete(b); remover() }
-      return b
-    },
     destroy() {
       destruido = true
-      botoesVivos.forEach((b) => b.remover())
+      if (chromeDoCrm) chromeDoCrm.desligar()
+      if (folhaDosBotoes) folhaDosBotoes.remove()
       clearTimeout(revealTimer)
       sessaoViva.parar()
       ramalWatcher?.parar()

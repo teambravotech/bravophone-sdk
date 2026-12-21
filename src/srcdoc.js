@@ -270,6 +270,7 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <\/script>
 <script src="${b}shim/chrome-shim.js"><\/script>
 <script src="${b}js/libwebphone.js"><\/script>
+<script src="${b}js/bravophone-destino.js"><\/script>
 <script src="${b}js/bravophone-route-selector.js"><\/script>
 <!-- Antes dos demais: é para ele que todo módulo relata um 401. -->
 <script defer src="${b}js/bravophone-sessao.js"><\/script>
@@ -286,6 +287,19 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <script defer src="${b}js/bravophone-qualidade-envio.js"><\/script>
 <script defer src="${b}js/bravophone-janela.js"><\/script>
 <script defer src="${b}js/bravophone-contas.js"><\/script>
+<!-- As pecas de CRM da extensao (0.10.0): aplicar a sessao do login rapido,
+     o "Entrar com <CRM>" do login, o carregando com a logo e os cards
+     "Conectar". Na ordem do popup.html dela. -->
+<script defer src="${b}js/bravophone-entrada-externa.js"><\/script>
+<script defer src="${b}js/bravophone-saida-externa.js"><\/script>
+<script defer src="${b}js/bravophone-jurichat-loading.js"><\/script>
+<script defer src="${b}js/bravophone-crm-login.js"><\/script>
+<script defer src="${b}js/bravophone-jurichat-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-bravochat-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-fluxojuridico-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-zpro-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-leona-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-datacrazy-onboard.js"><\/script>
 <script defer src="${b}popup.js"><\/script>
 <script defer src="${b}js/bravophone-sem-ramal.js"><\/script>
 <script defer src="${b}js/bravophone-reconectar.js"><\/script>

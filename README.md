@@ -607,76 +607,88 @@ token — então o acompanhamento de ramal do `apiBase` fica de fora. O aviso de
 "sem ramal" continua correto, porque quem o decide é o próprio host, olhando o
 estado do app. Os eventos de janela e de chamada funcionam normalmente.
 
-### Dentro de um CRM: o login rápido e os botões da extensão
+### Dentro de um CRM: o código da própria extensão
 
-Para quem embute o webphone **no próprio CRM**: os mesmos seis CRMs que a
-extensão atende, com o mesmo login sem senha e os mesmos dois botões de ligar.
-A diferença é uma só: a extensão lê o token da pessoa dentro do CRM; aqui quem
-integra **é** o CRM, então ele entrega o token.
+Nos seis CRMs que a extensão atende (Juríchat, BravoChat, Fluxo Jurídico,
+Z-PRO, DataCrazy, Leona), o SDK roda **o código da extensão**, sem reescrever
+nada: o núcleo (`js/crm/bp-crm-nucleo.js`) e o adaptador de cada CRM. A extensão
+já sabe, em cada um, onde fica o token da pessoa, quem está logado, qual
+conversa está aberta, o telefone, o canal e onde os botões entram.
 
 ```js
-BCVoz.init({
-  crm: { tipo: 'zpro', token: tokenDaPessoaNoCrm, apiHost: 'https://api.cliente.com.br' },
-})
-BCVoz.on('crm:status', ({ status }) => { /* 'logado', 'sem_usuario', … */ })
-
-// na conversa aberta
-const botoes = BCVoz.botoes('#cabecalho-da-conversa', {
-  telefone: '5583999990000',
-  nome: 'Maria Souza',
-  canal: { id: conversa.canalId, nome: 'API - 7183' }, // o número de WhatsApp por onde a conversa chegou
-})
-// trocou de conversa
-botoes.atualizar({ telefone: '5511988887777', canal: { id: 'c2', nome: 'Comercial' } })
+BCVoz.init({ crm: 'auto' })   // reconhece o CRM pelo endereço
 ```
 
-| `tipo` | token | extras | `ativar(dados)` |
-| --- | --- | --- | --- |
-| `jurichat` | o JWT da pessoa (cookie `chat-user-token`) | — | `{ apiKey }` |
-| `bravochat` | o JWT do usuário do BravoChat | `instancia` (`chat`, `chat2`…) | `{ apiId, apiToken, tenantNome? }` |
-| `fluxojuridico` | o JWT da sessão do Supabase | — | `{ apiToken, workspaceNome? }` |
-| `zpro` | o `token` do localStorage (JWT de 24 h) | **`apiHost`, obrigatório** | `{ apiId, apiToken, tenantNome?, marca?, appHost? }` |
-| `datacrazy` | o ID token do Firebase | `login` (quando o admin escolhe quem entra) | `{ apiKey }` |
-| `leona` | o token da pessoa na Leona | — | `{}` |
+Daí vem o mesmo que a extensão faz:
 
-**O login.** Sem `session`, o SDK chama `POST {apiBase}/api/pabx/crm/{tipo}/login`
-e, com `status: 'logado'`, aplica a resposta como sessão — ela já tem o
-`vxToken` e a credencial do ramal. Qualquer outro status (`sem_usuario`,
-`integracao_inativa`, `email_em_uso`, `sem_empresa`, `fora_do_tenant`,
-`mais_de_um_usuario`…) deixa o webphone na tela de login e chega em
-`crm:status` como o servidor respondeu, para o CRM decidir o que mostrar.
-`crm:status` nunca traz token nem credencial SIP.
+- os botões **"Ligar pelo WhatsApp"** e **"Ligar convencional"** no cabeçalho
+  da conversa, com as classes do app, escolhendo o número de saída pelo canal da
+  conversa (ou o menu);
+- o **login rápido**, sem senha, e a **troca automática** quando outra pessoa
+  entra no CRM;
+- o **"Entrar no BCVOZ"** flutuante e os cards **"Conectar"** dentro do webphone;
+- o carregando com a logo do CRM e o "Entrar com <CRM>" na tela de login.
 
-**A renovação.** Sem `refreshSession`, o SDK renova a sessão refazendo o login
-pelo CRM. Se o token do CRM vence antes (o Firebase da DataCrazy dura 1 h),
-passe `crm.renovar: async () => tokenNovo`. A pessoa trocou de conta no CRM:
-`BCVoz.crm.trocarToken(novo)` e `BCVoz.crm.entrar()`.
+**Desligar botões, por código** — no init ou a qualquer momento:
 
-**As outras rotas**, pelo `BCVoz.crm`: `podeEntrar()` (sim/não, sem abrir
-sessão), `status()` e `ativar(dados)` (precisam do webphone logado; o token da
-pessoa entra sozinho no corpo do `ativar`, no nome que cada rota espera) e
-`acao(nome, dados)` para as rotas a mais da DataCrazy (`empresa`, `usuarios`) e
-da Leona (`empresa`, `equipe`, `vincular`).
+```js
+BCVoz.init({ crm: { tipo: 'auto', botoes: { whatsapp: false } } })
+BCVoz.crm.botoes({ whatsapp: true, convencional: false, logarCom: false })
+```
 
-**Os botões.** "Ligar pelo WhatsApp" escolhe entre os números da Wavoip;
-"Ligar convencional", entre os outros. Cada um apaga quando a empresa não tem
-número daquele tipo, ou quando a conversa não tem telefone. A escolha do número
-é a regra da extensão (`src/rotas.js`, portada do núcleo dela e conferida lado a
-lado pelo `smoke-crm-rotas`): o número do canal da conversa (pelo final do
-telefone ou pelo nome), a escolha guardada para o canal, o único do tipo; sem
-decisão, um menu, e a escolha fica guardada para o canal (`localStorage`,
-chave `bcvoz:crm:canais`). O clique direito abre o menu sempre. `modo:
-'aleatorio'` sorteia sem repetir o número da ligação anterior. `classe` põe a
-classe dos botões do seu CRM no lugar do estilo padrão.
+**Um botão seu que liga** — pela mesma regra do nosso (número do canal, menu,
+clique direito para trocar):
 
-**O que a extensão faz e o SDK não:** consultar na Wavoip se cada aparelho de
-WhatsApp está conectado (a extensão usa o background dela; da sua página, o
-CORS barra). Sem isso, os botões escolhem como a extensão escolhe quando a
-consulta falha. E os ~40 sites em que a extensão só injeta botões (HubSpot,
-Pipedrive…) ficam fora: o SDK roda na página de quem o instala.
+```js
+BCVoz.crm.botoes({ whatsapp: false })              // esconde o nosso
+BCVoz.crm.botao('#meu-botao-whatsapp', 'whatsapp') // o seu passa a ligar
+await BCVoz.crm.ligar('convencional')              // ou direto, por código
+```
 
-Para ver funcionando sem backend: `npm run dev` e
-`http://localhost:5173/examples/crm.html` (servidor simulado na página).
+O botão escondido continua na página, invisível: é ele que o `ligar()`
+aciona, e o menu de números abre embaixo do **seu** botão. `ligar()` rejeita
+sem conversa aberta, ou quando a empresa não tem número daquele tipo.
+
+**Como funciona.** A sincronização (`npm run sync`) monta `host/crm/<crm>.js`
+com os arquivos da extensão, byte a byte, na ordem do manifest dela; o SDK
+carrega o do CRM da página. O que eles pediriam ao Chrome, o SDK responde
+(`src/crm/pagina.js`): o armazenamento é o mesmo `localStorage` do webphone, então
+a sessão do login rápido chega a ele como na extensão; "ligar" e "lista de
+números" vão pela ponte com o webphone. `smoke-crm-sync` confere a montagem
+contra a extensão, e `examples/crm-zpro.html` é uma Z-PRO de mentira em que o
+núcleo roda de verdade.
+
+**Limites:**
+
+- **Só em `mode: 'srcdoc'`** (o padrão): no hospedado o webphone é de outra
+  origem e não enxerga a sessão.
+- **Carregue o SDK cedo**, no `<head>`, no BravoChat, na DataCrazy e no
+  Juríchat: o script deles pega o token nos pedidos do app. Carregado tarde, pega
+  do pedido seguinte.
+- **CSP do CRM:** `script-src` precisa liberar o CDN do SDK, como o srcdoc já pede.
+- **Com a extensão instalada** no mesmo navegador, as duas põem os botões; use
+  uma ou outra.
+- O status de cada aparelho na Wavoip é pedido como a extensão pede. Se o
+  navegador barrar, os botões escolhem como a extensão escolhe quando a consulta
+  falha.
+
+**Quem É o CRM** e tem o token da pessoa em mãos pode somá-lo:
+`crm: { tipo: 'zpro', token, apiHost }`. O SDK entra com ele na hora (o
+resultado chega em `crm:status`) e libera as rotas do servidor em `BCVoz.crm`:
+
+| `tipo` | extras do token | `ativar(dados)` |
+| --- | --- | --- |
+| `jurichat` | — | `{ apiKey }` |
+| `bravochat` | `instancia` | `{ apiId, apiToken, tenantNome? }` |
+| `fluxojuridico` | — | `{ apiToken, workspaceNome? }` |
+| `zpro` | **`apiHost`** | `{ apiId, apiToken, tenantNome?, marca?, appHost? }` |
+| `datacrazy` | `login` | `{ apiKey }` |
+| `leona` | — | `{}` |
+
+`BCVoz.crm.podeEntrar()`, `.status()`, `.ativar(dados)` (o token da pessoa entra
+sozinho), `.acao(nome, dados)` (DataCrazy: `empresa`, `usuarios`; Leona:
+`empresa`, `equipe`, `vincular`), `.trocarToken(t)` e `.entrar()`. Sem
+`refreshSession`, a renovação também vai pelo token (`crm.renovar` dá um novo).
 
 ### Sem iframe: `window.BCVozHost` (o app móvel)
 
@@ -761,8 +773,9 @@ Use `frame: 'bar'` se preferir a barra com título, indicador de estado e contro
 
 ### Métodos
 
-**CRM** — `BCVoz.crm.podeEntrar()` · `.status()` · `.ativar(dados)` · `.acao(nome, dados)` ·
-`.trocarToken(t)` · `.entrar()` · `BCVoz.botoes(elemento, opcoes)`. Ver "Dentro de um CRM".
+**CRM** — `BCVoz.crm.botoes({ whatsapp, convencional, logarCom })` · `.ligar(tipo)` ·
+`.botao(elemento, tipo)` · e, com `crm.token`, `.podeEntrar()` · `.status()` · `.ativar(dados)` ·
+`.acao(nome, dados)` · `.trocarToken(t)` · `.entrar()`. Ver "Dentro de um CRM".
 
 **Janela** — `show()` · `hide()` · `toggle()` · `toggleRecents(open?)` · `minimize(force?)` · `move(x, y)` ·
 `resize(w, h)` · `dock(zone)` · `destroy()` · `isOpen` · `geometry`
@@ -912,8 +925,9 @@ off()  // remove o listener
 
 `ready` · `state` · `call:dialing` · `call:incoming` · `call:answered` ·
 `call:ended` · `media:blocked` · `resize` · `reveal` · `open` · `close` ·
-`error` · `crm:status` (o resultado do login pelo CRM) · `crm:ligar` (um botão
-de `BCVoz.botoes()` ligou, e por qual número). Use `'*'` para receber todos como
+`error` · `crm:pronto` (o núcleo da extensão carregou) · `crm:status` (o
+resultado do login com `crm.token`) · `crm:ligar` (um botão do CRM ligou, e por
+qual rota). Use `'*'` para receber todos como
 `{ event, payload }`.
 
 Uma chamada que não completa chega como `call:ended`: o estado do bundle não

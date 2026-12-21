@@ -92,13 +92,14 @@ const BCVoz = {
    *   renovar. Padrão: 20% do prazo, no máximo 5 min. Limitada a metade do prazo.
    * @param {number} [opts.refreshRetry]  Segundos entre tentativas que
    *   falharam. Padrão: 30. Mínimo: 5.
-   * @param {object} [opts.crm]  Login rápido pelo CRM em que o webphone está
-   *   embutido, como a extensão faz: `{ tipo, token, apiHost?, instancia?,
-   *   login?, renovar? }`. `tipo` é jurichat, bravochat, fluxojuridico, zpro,
-   *   datacrazy ou leona; `token` é o da pessoa logada no CRM. Sem `session`,
-   *   o SDK troca o token por uma sessão do BCVOZ e entra sozinho; o resultado
-   *   chega no evento `crm:status`. Sem `refreshSession`, a renovação também
-   *   vai pelo CRM (`renovar` devolve um token novo dele, se o antigo vencer).
+   * @param {string|object} [opts.crm]  O CRM em que o webphone está embutido.
+   *   `'auto'` reconhece pelo endereço e roda, na página, o núcleo e o
+   *   adaptador DA EXTENSÃO: os botões no cabeçalho da conversa, o login
+   *   rápido, a troca de usuário, o "Logar com". Um id força o CRM (jurichat,
+   *   bravochat, fluxojuridico, zpro, datacrazy, leona). Como objeto:
+   *   `{ tipo, botoes: { whatsapp, convencional, logarCom } }` esconde botões,
+   *   e `token` (+ `apiHost`, `instancia`, `login`, `renovar`) soma o login com
+   *   o token que o próprio CRM entrega. Só em `mode: 'srcdoc'`.
    */
   init(opts = {}) {
     if (instance) return instance
@@ -188,34 +189,26 @@ const BCVoz = {
 
   // ---- Integração com o CRM ----
   /**
-   * As rotas do CRM do `init({ crm })`. Todas devolvem o JSON do servidor.
-   *   · entrar()          refaz o login rápido (ex.: depois de trocarToken)
-   *   · trocarToken(t)    a pessoa trocou de conta no CRM, ou o token girou
-   *   · podeEntrar()      { pode } — sim/não, sem abrir sessão
-   *   · status()          { integrada, podeConectar } — precisa do webphone logado
-   *   · ativar(dados)     liga a integração da empresa (a chave de API do CRM)
-   *   · acao(nome, dados) as rotas a mais: DataCrazy (empresa, usuarios) e
-   *                       Leona (empresa, equipe, vincular)
+   * O CRM do `init({ crm })`.
+   *   · botoes({ whatsapp, convencional, logarCom })  mostra/esconde cada botão
+   *   · ligar('whatsapp' | 'convencional', { trocar? })  liga para a conversa
+   *                       aberta pela regra do botão (o menu, se precisar)
+   *   · botao(elemento, tipo)  um botão seu que liga como o nosso; devolve o
+   *                       desligar
+   * Com `crm.token`, também as rotas do servidor: entrar(), trocarToken(t),
+   * podeEntrar(), status(), ativar(dados), acao(nome, dados).
    */
   get crm() {
     const c = requireInstance().crm
-    if (!c) throw new Error('BCVoz: o init() não trouxe `crm` ({ tipo, token }).')
+    if (!c) throw new Error("BCVoz: o init() não trouxe `crm` (ex.: crm: 'auto').")
     return c
   },
-
-  /**
-   * Põe os botões "Ligar pelo WhatsApp" e "Ligar convencional" no elemento
-   * (ou seletor). `opcoes`: { telefone, nome?, canal?: { id, nome, telefone? },
-   * modo?: 'match' | 'aleatorio' | { whatsapp, convencional }, classe?, rotulos? }.
-   * Devolve { atualizar(opcoes), remover() }.
-   */
-  botoes(alvo, opcoes) { return requireInstance().botoes(alvo, opcoes) },
 
   // ---- Eventos ----
   /** Eventos: ready, state, call:dialing, call:incoming, call:answered,
    *  call:ended, call:blocked, media:blocked, resize, open, close, error,
    *  extension, session:renewed, session:expiring, session:expired,
-   *  crm:status, crm:ligar. */
+   *  crm:pronto, crm:status, crm:ligar. */
   on(event, fn) {
     if (!listeners.has(event)) listeners.set(event, new Set())
     listeners.get(event).add(fn)

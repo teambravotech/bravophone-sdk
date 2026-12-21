@@ -136,25 +136,24 @@ recarregar). Logo do login: `logo`; do cabeçalho depois do login: `headerLogo`
 igual à da extensão. `setBranding` substitui a marca inteira; o nome nas frases
 só muda recarregando.
 
-### Dentro de um CRM: `crm` e `BCVoz.botoes()`
+### Dentro de um CRM: `crm: 'auto'`
 
-Quando quem integra é um dos seis CRMs da extensão (`jurichat`, `bravochat`,
-`fluxojuridico`, `zpro`, `datacrazy`, `leona`), passe o token da pessoa logada
-nele: `init({ crm: { tipo, token } })`. A Z-PRO exige `apiHost`; o BravoChat
-aceita `instancia`; a DataCrazy, `login`.
+Nos seis CRMs da extensão (`jurichat`, `bravochat`, `fluxojuridico`, `zpro`,
+`datacrazy`, `leona`), `init({ crm: 'auto' })` roda na página o núcleo e o
+adaptador **da extensão**: botões no cabeçalho da conversa, login rápido, troca
+de usuário, "Entrar no BCVOZ". Não monte nada disso à mão.
 
-- Sem `session`, o SDK entra sozinho; o resultado chega em `crm:status`
-  (`logado`, ou o status do servidor). Nunca trate status diferente de `logado`
-  como erro de rede: é resposta (`sem_usuario`, `integracao_inativa`…).
-- Sem `refreshSession`, a renovação também vai pelo CRM; `crm.renovar` dá um
-  token novo do CRM quando o dele vence antes.
-- `BCVoz.crm.podeEntrar()`, `.status()`, `.ativar(dados)`, `.acao(nome, dados)`,
-  `.trocarToken(t)`, `.entrar()`.
-- `BCVoz.botoes(elemento, { telefone, nome, canal: { id, nome } })` põe os dois
-  botões de ligar; devolve `{ atualizar, remover }`. O `canal` é o número de
-  WhatsApp por onde a conversa chegou: é ele que escolhe o número de saída.
-  Não monte a escolha do número à mão com `setRoute` — a regra dos botões é a da
-  extensão.
+- Esconder um botão: `crm: { botoes: { whatsapp: false } }` ou
+  `BCVoz.crm.botoes({ whatsapp: false })`.
+- Ligar com um botão próprio: `BCVoz.crm.botao(elemento, 'whatsapp')`, ou
+  `BCVoz.crm.ligar('whatsapp' | 'convencional')` por código. É a regra do botão
+  do núcleo (número do canal, menu). Não escolha a rota à mão com `setRoute`.
+- Só em `mode: 'srcdoc'`. No BravoChat, DataCrazy e Juríchat, carregue o SDK no
+  `<head>`.
+- Quem é o próprio CRM pode somar `token` (+ `apiHost` na Z-PRO):
+  `crm: { tipo, token }`. Isso libera `BCVoz.crm.podeEntrar/status/ativar/acao`.
+  O resultado do login com token chega em `crm:status` (status diferente de
+  `logado` é resposta, não erro de rede).
 
 ### `mode`: escolha entre os dois
 

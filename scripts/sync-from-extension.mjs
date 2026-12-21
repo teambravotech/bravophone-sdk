@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { caminhoDaExtensao, NOMES } from './extensao.mjs'
+import { ADAPTADORES } from '../src/crm/adaptadores.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -78,6 +79,21 @@ const ASSETS = [
   { from: 'js/bravophone-contas.js', to: 'js/bravophone-contas.js', required: false },
   // Tema claro/escuro: precisa rodar antes do primeiro quadro.
   { from: 'js/bravophone-tema.js', to: 'js/bravophone-tema.js', required: false },
+  // As peças de CRM do webphone (0.10.0): a entrada e a saída da sessão do
+  // login rápido, o "Entrar com <CRM>" da tela de login, o carregando com a
+  // logo do CRM e os cards "Conectar". O núcleo dos CRMs (host/crm/) grava a
+  // sessão; é a entrada-externa que a aplica no webphone.
+  { from: 'js/bravophone-destino.js', to: 'js/bravophone-destino.js', required: false },
+  { from: 'js/bravophone-entrada-externa.js', to: 'js/bravophone-entrada-externa.js', required: false },
+  { from: 'js/bravophone-saida-externa.js', to: 'js/bravophone-saida-externa.js', required: false },
+  { from: 'js/bravophone-jurichat-loading.js', to: 'js/bravophone-jurichat-loading.js', required: false },
+  { from: 'js/bravophone-crm-login.js', to: 'js/bravophone-crm-login.js', required: false },
+  { from: 'js/bravophone-jurichat-onboard.js', to: 'js/bravophone-jurichat-onboard.js', required: false },
+  { from: 'js/bravophone-bravochat-onboard.js', to: 'js/bravophone-bravochat-onboard.js', required: false },
+  { from: 'js/bravophone-fluxojuridico-onboard.js', to: 'js/bravophone-fluxojuridico-onboard.js', required: false },
+  { from: 'js/bravophone-zpro-onboard.js', to: 'js/bravophone-zpro-onboard.js', required: false },
+  { from: 'js/bravophone-leona-onboard.js', to: 'js/bravophone-leona-onboard.js', required: false },
+  { from: 'js/bravophone-datacrazy-onboard.js', to: 'js/bravophone-datacrazy-onboard.js', required: false },
   { from: 'js/noise', to: 'js/noise', required: false },
   { from: 'css', to: 'css', required: true },
   { from: 'images', to: 'images', required: false },
@@ -147,6 +163,8 @@ async function main() {
 
   await buildMessages()
 
+  await buildCrms()
+
   await corrigirSaidaDaPagina()
 
   if (publicPath) await rewritePublicPath(publicPath)
@@ -159,6 +177,41 @@ async function main() {
   console.log(publicPath
     ? `  public path reescrito para "${publicPath}" — publique host/ nesse subpath.`
     : '  Publique host/ na RAIZ de um domínio (ex.: https://webphone.bravophone.com/).')
+}
+
+/**
+ * Gera host/crm/<id>.js: o núcleo e o adaptador de cada CRM, da extensão.
+ *
+ * O SDK roda o código da extensão nos CRMs (pedido do Vinicius, 21/12/2026: ela
+ * já sabe onde fica cada coisa em cada CRM). Nada é reescrito: os arquivos
+ * entram byte a byte, na ordem do manifest — o script MAIN primeiro, como veio,
+ * e os do mundo isolado embrulhados para enxergar o `chrome` do SDK
+ * (src/crm/pagina.js) em vez do `window.chrome` da página. A lista é
+ * src/crm/adaptadores.js; scripts/smoke-crm-sync.mjs confere o resultado.
+ */
+async function buildCrms() {
+  const destino = join(HOST, 'crm')
+  await rm(destino, { recursive: true, force: true })
+  await mkdir(destino, { recursive: true })
+  const manifest = JSON.parse(await readFile(join(EXT, 'manifest.json'), 'utf8'))
+  const versao = manifest.version_name || manifest.version
+  for (const a of ADAPTADORES) {
+    const partes = [
+      `/*! host/crm/${a.id}.js — gerado por scripts/sync-from-extension.mjs a partir da extensão ${versao}.`,
+      ' *  NÃO EDITE: o código abaixo é o da extensão, como veio. */',
+      `window.__bcvozCrmExtensao = ${JSON.stringify(versao)};`,
+    ]
+    if (a.main) {
+      partes.push(`/* ---- ${a.main} (mundo MAIN, como veio) ---- */`)
+      partes.push(await readFile(join(EXT, a.main), 'utf8'))
+    }
+    for (const arq of a.arquivos) {
+      partes.push(`/* ---- ${arq} (mundo isolado: o chrome é o do SDK) ---- */`)
+      partes.push(';(function (chrome) {\n' + (await readFile(join(EXT, arq), 'utf8')) + '\n})(window.__bcvozChrome);')
+    }
+    await writeFile(join(destino, a.id + '.js'), partes.join('\n') + '\n', 'utf8')
+  }
+  console.log(`  ✓ crm/: ${ADAPTADORES.map((a) => a.id).join(', ')} (extensão ${versao})`)
 }
 
 /**
@@ -396,6 +449,7 @@ function buildHtml(versao) {
 <script>window.__bcvozVersao = ${JSON.stringify(versao)};</script>
 <script src="./shim/chrome-shim.js"></script>
 <script src="./js/libwebphone.js"></script>
+<script src="./js/bravophone-destino.js"></script>
 <script src="./js/bravophone-route-selector.js"></script>
 <!-- ANTES do popup.js de proposito: o campo precisa observar
      chrome.runtime.onMessage e o construtor do libwebphone antes de o app
@@ -412,6 +466,16 @@ function buildHtml(versao) {
 <script defer src="./js/bravophone-qualidade-envio.js"></script>
 <script defer src="./js/bravophone-janela.js"></script>
 <script defer src="./js/bravophone-contas.js"></script>
+<script defer src="./js/bravophone-entrada-externa.js"></script>
+<script defer src="./js/bravophone-saida-externa.js"></script>
+<script defer src="./js/bravophone-jurichat-loading.js"></script>
+<script defer src="./js/bravophone-crm-login.js"></script>
+<script defer src="./js/bravophone-jurichat-onboard.js"></script>
+<script defer src="./js/bravophone-bravochat-onboard.js"></script>
+<script defer src="./js/bravophone-fluxojuridico-onboard.js"></script>
+<script defer src="./js/bravophone-zpro-onboard.js"></script>
+<script defer src="./js/bravophone-leona-onboard.js"></script>
+<script defer src="./js/bravophone-datacrazy-onboard.js"></script>
 <script defer src="./popup.js"></script>
 <script defer src="./js/bravophone-sem-ramal.js"></script>
 <script defer src="./js/bravophone-reconectar.js"></script>

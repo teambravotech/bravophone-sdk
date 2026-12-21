@@ -168,79 +168,90 @@ export interface BCVozBranding {
 /** Os CRMs com login rápido no servidor — os mesmos da extensão. */
 export type BCVozCrmTipo = 'jurichat' | 'bravochat' | 'fluxojuridico' | 'zpro' | 'datacrazy' | 'leona'
 
+/** Mostrar (true) ou esconder (false) cada botão que o núcleo põe no CRM. */
+export interface BCVozCrmBotoes {
+  /** "Ligar pelo WhatsApp", no cabeçalho da conversa. */
+  whatsapp?: boolean
+  /** "Ligar convencional", no cabeçalho da conversa. */
+  convencional?: boolean
+  /** O "Entrar no BCVOZ" flutuante, para quem ainda não entrou. */
+  logarCom?: boolean
+}
+
 /**
- * O login rápido pelo CRM em que o webphone está embutido.
+ * O CRM em que o webphone está embutido.
  *
- * A extensão lê o token da pessoa dentro do CRM; aqui quem integra É o CRM,
- * então ele entrega o token. O SDK troca esse token por uma sessão do BCVOZ
- * (`POST /api/pabx/crm/:tipo/login`) e entra sozinho — sem senha e sem backend
- * do integrador no meio. O resultado chega em `crm:status`.
+ * O SDK roda, na página, o código DA EXTENSÃO para aquele CRM — o núcleo
+ * (`js/crm/bp-crm-nucleo.js`) e o adaptador dele: a extensão já sabe onde fica o
+ * token da pessoa, a conversa aberta, o telefone, o canal e onde os botões
+ * entram. Daí vêm os botões no cabeçalho, o login rápido sem senha, a troca
+ * automática de usuário e o "Logar com", iguais aos da extensão.
+ *
+ * Só em `mode: 'srcdoc'` (o padrão): é o que deixa o webphone enxergar a sessão
+ * que o núcleo abre. Nos CRMs que acham o token pelos pedidos do app (BravoChat,
+ * DataCrazy, Juríchat), carregue o SDK cedo, no `<head>`.
  */
 export interface BCVozCrm {
-  tipo: BCVozCrmTipo
-  /** O token da pessoa logada no CRM (o JWT do app; na DataCrazy, o ID token do Firebase). */
-  token: string
-  /** Só Z-PRO, e obrigatório nela: a origem da API (`https://api.cliente.com`). Marca branca, um host por cliente. */
-  apiHost?: string
-  /** Só BravoChat: a instância (`chat`, `chat2`…). Ausente = `chat`. */
-  instancia?: string
-  /** Só DataCrazy: quem entra, quando o admin escolhe entre os usuários com ramal (`mais_de_um_usuario`). */
-  login?: string
+  /** `'auto'` (padrão) reconhece o CRM pelo endereço; a Z-PRO, marca branca, se prova sozinha. */
+  tipo?: BCVozCrmTipo | 'auto'
+  /** Esconder botões do núcleo. Também a qualquer momento, por `BCVoz.crm.botoes()`. */
+  botoes?: BCVozCrmBotoes
+  /** `false` não roda o núcleo da extensão (fica só o login com `token`). */
+  adaptador?: boolean
   /**
-   * Um token NOVO do CRM, quando o SDK for renovar a sessão do BCVOZ. Opcional:
-   * sem ele o SDK renova com o token do init — o que basta enquanto ele valer
-   * (a Z-PRO dá 24 h; o Firebase da DataCrazy, 1 h).
+   * O token da pessoa no CRM, para quem É o CRM e o tem em mãos. Soma o login
+   * com ele (`POST /api/pabx/crm/:tipo/login`) e libera as rotas do servidor em
+   * `BCVoz.crm` (podeEntrar, status, ativar…). Exige um `tipo` concreto.
    */
+  token?: string
+  /** Só Z-PRO, com `token`: a origem da API (`https://api.cliente.com`). */
+  apiHost?: string
+  /** Só BravoChat, com `token`: a instância (`chat`, `chat2`…). Ausente = `chat`. */
+  instancia?: string
+  /** Só DataCrazy, com `token`: quem entra, quando o admin escolhe (`mais_de_um_usuario`). */
+  login?: string
+  /** Com `token`: um token NOVO do CRM, quando o SDK for renovar a sessão do BCVOZ. */
   renovar?: () => Promise<string>
 }
 
-/** As rotas do CRM, pelo `BCVoz.crm`. Devolvem o JSON do servidor como veio. */
+/** O CRM, pelo `BCVoz.crm`. */
 export interface BCVozCrmAPI {
-  readonly tipo: BCVozCrmTipo
-  /** Refaz o login rápido (depois de `trocarToken`, por exemplo). O resultado chega também em `crm:status`. */
+  /** O CRM em uso (o do adaptador, ou o `tipo` do token). */
+  readonly tipo: BCVozCrmTipo | null
+  /** Mostra (true) ou esconde (false) cada botão do núcleo. Vale na hora. */
+  botoes(botoes: BCVozCrmBotoes): void
+  /**
+   * Liga para a conversa aberta no CRM, pela regra do botão do núcleo: o número
+   * do canal da conversa, a escolha guardada, ou o menu. `trocar` abre o menu
+   * sempre (é o clique direito do botão). Rejeita sem conversa aberta, ou com o
+   * botão desligado (a empresa não tem número daquele tipo).
+   */
+  ligar(tipo: 'whatsapp' | 'convencional', opcoes?: { trocar?: boolean }): Promise<{ ok: true }>
+  /**
+   * Faz um botão SEU ligar como o nosso — o clique liga, o clique direito troca
+   * o número. Esconda o nosso com `botoes({ whatsapp: false })` e o menu de
+   * números abre embaixo do seu. Devolve a função que desfaz.
+   */
+  botao(elemento: Element | string, tipo: 'whatsapp' | 'convencional', opcoes?: { trocar?: boolean }): () => void
+  /** Com `crm.token`: refaz o login com o token. O resultado chega em `crm:status`. */
   entrar(): Promise<{ status: string }>
-  /** A pessoa trocou de conta no CRM, ou o token girou. Não entra sozinho: chame `entrar()`. */
+  /** Com `crm.token`: a pessoa trocou de conta no CRM. Não entra sozinho: chame `entrar()`. */
   trocarToken(token: string): void
-  /** `{ pode }`: a pessoa entraria? Não abre sessão. */
+  /** Com `crm.token`: `{ pode }`, sem abrir sessão. */
   podeEntrar(): Promise<{ ok: boolean; pode: boolean }>
-  /** `{ integrada, podeConectar }`. Precisa do webphone logado. */
+  /** Com `crm.token`: `{ integrada, podeConectar }`. Precisa do webphone logado. */
   status(): Promise<Record<string, unknown>>
   /**
-   * Liga a integração da empresa. Precisa do webphone logado com um admin.
-   * O token da pessoa entra sozinho; `dados` leva a chave de API do CRM:
+   * Com `crm.token`: liga a integração da empresa (admin logado). O token da
+   * pessoa entra sozinho; `dados` leva a chave de API do CRM:
    *   jurichat { apiKey } · bravochat { apiId, apiToken, tenantNome? } ·
    *   fluxojuridico { apiToken, workspaceNome? } ·
    *   zpro { apiId, apiToken, tenantNome?, marca?, appHost? } ·
    *   datacrazy { apiKey } · leona { }
    */
   ativar(dados?: Record<string, unknown>): Promise<Record<string, unknown>>
-  /** DataCrazy: `empresa`, `usuarios`. Leona: `empresa`, `equipe`, `vincular`. */
+  /** Com `crm.token`. DataCrazy: `empresa`, `usuarios`. Leona: `empresa`, `equipe`, `vincular`. */
   acao(nome: string, dados?: Record<string, unknown>): Promise<Record<string, unknown>>
-}
-
-/** Os botões de ligar, por `BCVoz.botoes()`. */
-export interface BCVozBotoesOpcoes {
-  /** O telefone da conversa, com DDI (`5511999990000`). Sem ele os botões ficam apagados. */
-  telefone?: string
-  /** O nome do contato, para o histórico da ligação. */
-  nome?: string
-  /**
-   * O canal da conversa: o número de WhatsApp por onde ela chegou. É com ele
-   * que o botão escolhe o número de saída (o mesmo da conversa); a escolha
-   * feita no menu fica guardada por canal.
-   */
-  canal?: { id: string; nome?: string; telefone?: string }
-  /** `match` (padrão): o número do canal; `aleatorio`: sorteia, sem repetir o anterior. Pode ser por tipo. */
-  modo?: 'match' | 'aleatorio' | { whatsapp?: 'match' | 'aleatorio'; convencional?: 'match' | 'aleatorio' }
-  /** Classe dos dois botões, para ficarem iguais aos do CRM. Sem ela, um ícone redondo neutro. */
-  classe?: string
-  /** Texto ao lado do ícone. */
-  rotulos?: boolean
-}
-export interface BCVozBotoes {
-  /** Outra conversa no mesmo lugar. */
-  atualizar(opcoes: BCVozBotoesOpcoes): void
-  remover(): void
 }
 
 export interface BCVozOptions {
@@ -296,7 +307,7 @@ export interface BCVozOptions {
    * sozinho com o token da pessoa no CRM; sem `refreshSession`, renova por ele
    * também. Com `session`, ele não faz login, mas `BCVoz.crm` e os botões valem.
    */
-  crm?: BCVozCrm
+  crm?: BCVozCrmTipo | 'auto' | BCVozCrm
   /**
    * Sessão do `/api/voxfree/login`, repassada inteira. É o caminho correto:
    * o webphone precisa de `sip` e `ramal` para registrar.
@@ -497,8 +508,10 @@ export interface BCVozEvents {
    * rede. Nunca traz token nem credencial SIP.
    */
   'crm:status': { tipo: BCVozCrmTipo; status: string; [k: string]: unknown }
-  /** Um botão de `BCVoz.botoes()` ligou: qual telefone e por qual número de saída. */
-  'crm:ligar': { tipo: string; telefone: string; rota: { id: string; nome: string; whatsapp: boolean } }
+  /** O núcleo da extensão carregou na página: qual CRM e de qual versão da extensão. */
+  'crm:pronto': { tipo: BCVozCrmTipo; extensao: string | null }
+  /** Um botão do núcleo (ou `BCVoz.crm.ligar`) ligou: o telefone e o id da rota de saída. */
+  'crm:ligar': { tipo: string | null; telefone: string; rota: string | null }
 }
 
 export interface BCVozInstance {
@@ -525,7 +538,6 @@ export interface BCVozInstance {
   setBranding(branding: BCVozBranding): { ok: true }
   /** As rotas do CRM do init, ou null sem `crm`. */
   readonly crm: BCVozCrmAPI | null
-  botoes(alvo: Element | string, opcoes?: BCVozBotoesOpcoes): BCVozBotoes
   destroy(): void
 }
 
@@ -586,8 +598,6 @@ export interface BCVozAPI {
 
   /** As rotas do CRM do `init({ crm })`. Lança erro se o init não trouxe `crm`. */
   readonly crm: BCVozCrmAPI
-  /** Os botões "Ligar pelo WhatsApp" e "Ligar convencional" no elemento (ou seletor). */
-  botoes(alvo: Element | string, opcoes?: BCVozBotoesOpcoes): BCVozBotoes
 
   on<K extends keyof BCVozEvents>(
     event: K,
