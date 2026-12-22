@@ -505,13 +505,70 @@
   // relê o storage para decidir se está logado.
   function aplicarRamal(s) {
     var status = s.extensionStatus || null
-    if (!s.extension) return Promise.resolve({ ok: true, extension: false, extensionStatus: status })
+    if (!s.extension) {
+      // Sem ramal para aplicar, a resposta não espera a tela: sai já, como sempre.
+      waitFor(findStore, 20000).then(function (store) { return sairDoLogin(store, s.vxToken) }, function () {})
+      return Promise.resolve({ ok: true, extension: false, extensionStatus: status })
+    }
     return waitFor(findStore, 20000).then(function (store) {
+      var antes = store.state.extension
       store.commit('addExtension', s.extension)
+      // Outro ramal com o webphone já logado é outra pessoa: o nome também troca.
+      if (store.state.isLogged && antes && antes.username && antes.username !== s.extension.username) {
+        store.commit('clearUser')
+        buscarPerfil(store, s.vxToken)
+      }
+      return sairDoLogin(store, s.vxToken)
+    }).then(function () {
       return { ok: true, extension: true, extensionStatus: status }
     }).catch(function (err) {
       throw new Error('sessão gravada, mas o ramal não pôde ser aplicado: ' + err.message)
     })
+  }
+
+  // Sessão e ramal no lugar não bastam para quem ESTÁ na tela de login: quem
+  // escolhe entre ela e o teclado é o `isLogged` do store, e o bundle só o liga
+  // no login com senha e no checkToken, que roda uma vez, ao abrir. Sem isto o
+  // setAuth respondia ok e a pessoa continuava vendo o login (22/12/2026).
+  //
+  // Já logado, nada aqui muda: é o caso da renovação, que pode cair no meio de
+  // uma ligação. A segunda olhada cobre a sessão que chega com o app abrindo: o
+  // checkToken já leu o storage vazio e ainda vai comitar `false` por cima.
+  function sairDoLogin(store, token) {
+    function entrar() {
+      if (store.state.isLogged) return
+      // O perfil que sobrou no store pode ser de outra pessoa.
+      store.commit('clearUser')
+      store.commit('setIsLogged', true)
+      buscarPerfil(store, token)
+    }
+    entrar()
+    return new Promise(function (resolve) {
+      setTimeout(function () {
+        lerToken().then(function (atual) { if (atual === token) entrar(); resolve() })
+      }, 300)
+    })
+  }
+
+  function lerToken() {
+    return new Promise(function (resolve) {
+      chrome.storage.local.get('bravophoneVxToken', function (r) { resolve((r && r.bravophoneVxToken) || null) })
+    })
+  }
+
+  // O nome no cabeçalho: a mesma consulta do bpFetchUserProfile do bundle, que
+  // só acontece ao abrir. É acabamento: falhou, a pessoa está dentro do mesmo jeito.
+  function buscarPerfil(store, token) {
+    return fetch('https://pabx.teambravotech.com/api/voxfree/profile', { headers: { 'X-Vx-Token': token } })
+      .then(function (r) { return r.ok ? r.json() : null })
+      .then(function (j) {
+        if (!j || !j.ok || !j.profile) return
+        return lerToken().then(function (atual) {
+          if (atual !== token) return   // outra pessoa entrou enquanto a resposta vinha
+          store.commit('addUser', { name: j.profile.name || '', email: j.profile.email || '', whatsapp: j.profile.whatsapp || '' })
+        })
+      })
+      .catch(function () {})
   }
 
   function removerSessao() {

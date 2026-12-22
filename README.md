@@ -542,6 +542,9 @@ Para desligar a renovação, não passe `refreshSession`. Eventos:
 `session:renewed`, `session:expired` (não deu para renovar) e, sem
 `refreshSession`, `session:expiring` (chame `setAuth()` por conta própria).
 
+`setAuth(sessao)` entra na hora, sem recarregar a página, mesmo com o webphone
+já na tela de login.
+
 Sem renovação possível, o webphone não fica logado sem direito a nada: ele
 avisa a pessoa ("Você foi desconectado") e, no OK, volta para a tela de login —
 o mesmo que a extensão e os aplicativos fazem. Com `refreshSession`, esse aviso
