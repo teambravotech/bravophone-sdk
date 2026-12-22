@@ -82,11 +82,17 @@ console.log('\n▸ o webphone traz as peças de CRM da extensão, na ordem do po
   const PECAS = ['js/bravophone-destino.js', 'js/bravophone-entrada-externa.js', 'js/bravophone-saida-externa.js',
     'js/bravophone-jurichat-loading.js', 'js/bravophone-crm-login.js',
     ...['jurichat', 'bravochat', 'fluxojuridico', 'zpro', 'leona', 'datacrazy'].map((c) => `js/bravophone-${c}-onboard.js`)]
+  // Fora de propósito: a chave da ligação em grupo, ainda desligada na extensão.
+  const FORA_DO_SDK = ['js/bravophone-recursos.js']
   for (const [nome, texto] of [['srcdoc', ler(join(ROOT, 'src', 'srcdoc.js'))], ['index.html', ler(join(ROOT, 'host', 'index.html'))]]) {
     // Só os src="…": a palavra "popup.js" também aparece nos comentários.
     const doSdk = [...texto.matchAll(/src="[^"]*?(js\/[a-z0-9-]+\.js|popup\.js)"/g)].map((m) => m[1]).filter((x, i, l) => l.indexOf(x) === i)
     const faltam = PECAS.filter((p) => !doSdk.includes(p))
     check(`${nome}: tem as ${PECAS.length} peças`, faltam.length === 0, faltam.join(', '))
+    // Peça nova no popup.html da extensão que o SDK não carrega some sem erro
+    // nenhum: foi o que quase aconteceu com a animação da chamada (trajeto).
+    const novas = daExt.filter((x) => !doSdk.includes(x) && !FORA_DO_SDK.includes(x))
+    check(`${nome}: nenhuma peça da extensão ficou de fora`, novas.length === 0, novas.join(', '))
     const comuns = daExt.filter((x) => doSdk.includes(x))
     const ordem = doSdk.filter((x) => comuns.includes(x))
     check(`${nome}: mesma ordem relativa da extensão`, JSON.stringify(ordem) === JSON.stringify(comuns),

@@ -66,6 +66,10 @@ const ASSETS = [
   // deviceId da presença — daí vir logo depois dela.
   { from: 'js/bravophone-aparelho.js', to: 'js/bravophone-aparelho.js', required: false },
   { from: 'js/bravophone-audio.js', to: 'js/bravophone-audio.js', required: false },
+  // A animação da chamada (de onde sai, para quem vai) e por qual número da
+  // empresa a recebida entrou. O popup.js a chama com guarda: sem este arquivo
+  // a tela volta a ser a de antes, sem erro.
+  { from: 'js/bravophone-trajeto.js', to: 'js/bravophone-trajeto.js', required: false },
   // Qualidade de chamada lida do getStats() do WebRTC.
   { from: 'js/bravophone-qualidade.js', to: 'js/bravophone-qualidade.js', required: false },
   // Ringback local: cobre o silêncio entre o "chamando" (180 Ringing, sem
@@ -488,6 +492,7 @@ function buildHtml(versao) {
 <script defer src="./js/bravophone-presenca.js"></script>
 <script defer src="./js/bravophone-aparelho.js"></script>
 <script defer src="./js/bravophone-audio.js"></script>
+<script defer src="./js/bravophone-trajeto.js"></script>
 <script defer src="./js/bravophone-qualidade.js"></script>
 <script defer src="./js/bravophone-ringback.js"></script>
 <script defer src="./js/bravophone-ping.js"></script>
