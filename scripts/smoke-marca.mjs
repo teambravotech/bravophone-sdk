@@ -585,6 +585,25 @@ console.log('\nmarca — o cabeçalho do webphone logado (21/12/2026):')
   check('e a nossa arte sai dos dois', soNome.includes(LOG + '{display:none!important}') && soNome.includes(CAB + '{display:none!important}'))
   check('nome com headerLogo: a imagem manda no cabeçalho, sem texto',
     !css({ name: 'Acme', headerLogo: 'https://x.com/cab.svg' }).includes('header *:has(> img.bcvoz-logo)::before'))
+  // O QUE O TEXTO DA REGRA NÃO CONTA: as folhas do webphone também mexem no
+  // logotipo com !important, e aí vence o seletor mais específico. Foi assim que
+  // o logotipo BCVOZ voltou a aparecer no tema claro ao lado do nome do cliente.
+  const peso = (x) => [(x.match(/#[\w-]+/g) || []).length, (x.match(/\.[\w-]+|\[[^\]]+\]|:root/g) || []).length,
+    (x.replace(/[#.][\w-]+|\[[^\]]+\]|:root/g, ' ').match(/[a-z]+/gi) || []).length]
+  const vence = (x, y) => { const p = peso(x), q = peso(y); const i = p.findIndex((n, k) => n !== q[k]); return i >= 0 && p[i] > q[i] }
+  const regrasDe = (texto, prop) => [...texto.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter((m) => /bcvoz-logo/.test(m[1]) && !/::/.test(m[1]) && new RegExp('(^|[;\\s])' + prop + '\\s*:[^;]*!important').test(m[2]))
+    .flatMap((m) => m[1].split(',').map((x) => x.trim()))
+  const folhas = ['css/tema-claro.css', 'styles/theme-fixes.css'].map((f) => readFileSync(join(ROOT, 'host', f), 'utf8')).join('\n')
+  const mostram = regrasDe(folhas, 'display'), alturas = regrasDe(folhas, 'height')
+  check('as folhas do webphone mexem no logotipo (senão este teste não mede nada)', mostram.length > 0 && alturas.length > 0)
+  for (const [caso, marca] of [['name', { name: 'Acme' }], ['logo: false', { logo: false }], ["name: ''", { name: '' }]]) {
+    const nossas = regrasDe(css(marca), 'display')
+    check(`${caso}: esconder o nosso logotipo vence o tema claro, no login e no cabeçalho`,
+      nossas.length === 2 && nossas.every((n) => mostram.every((m) => vence(n, m))), nossas.join(' | '))
+  }
+  const fixas = regrasDe(alto, 'height')
+  check('headerLogoHeight vence a altura do theme-fixes', fixas.some((n) => alturas.every((m) => vence(n, m))), fixas.join(' | '))
   check('sem branding, nenhuma regra', cssDaMarca(normalizarMarca({})) === '' && cssDaMarca(null) === '')
   check('headerLogo sozinho já é marca', normalizarMarca({ headerLogo: 'https://x.com/c.svg' }) !== null)
 }

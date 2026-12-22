@@ -497,7 +497,14 @@ function regrasDoLogo(lugar, imagem, { teto = null, fixa = null, img = ' img.bcv
   const tamanho = (fixa ? 'height:' + fixa + 'px!important;max-height:' + fixa + 'px;' : '') +
     (teto && !fixa ? 'max-height:' + teto + 'px;' : '')
   const sel = lugar + img
-  if (imagem === false) return [sel + '{display:none!important}']
+  // `#app#app`: o css/tema-claro.css da extensão mostra o logotipo claro com
+  // `:root[data-bp-tema="claro"] #app .bcvoz-logo-claro{display:block!important}`,
+  // e o styles/theme-fixes.css fixa a altura com `#app header .bcvoz-logo`. Entre
+  // dois !important ganha o seletor mais específico: sem o id dobrado, no tema
+  // claro o logotipo BCVOZ aparecia ao lado do nome do cliente.
+  const forte = '#app#app ' + sel
+  if (imagem === false) return [forte + '{display:none!important}']
+  const alturaFixa = fixa ? [forte + '{height:' + fixa + 'px!important}'] : []
   if (imagem && typeof imagem === 'object') {
     // `content` troca a imagem no lugar, sem tocar no layout em volta. O
     // `height` do bundle é inline; a altura pedida precisa de !important.
@@ -509,10 +516,10 @@ function regrasDoLogo(lugar, imagem, { teto = null, fixa = null, img = ' img.bcv
     if (imagem.claro && imagem.claro !== imagem.escuro) {
       r.push(':root[data-bp-tema="claro"] ' + sel + '{content:url("' + cssSeguro(imagem.claro) + '")!important}')
     }
-    return r
+    return r.concat(alturaFixa)
   }
   // A nossa arte, no tamanho que o integrador pediu.
-  return tamanho ? [sel + '{' + tamanho + 'width:auto;object-fit:contain}'] : []
+  return tamanho ? [sel + '{' + tamanho + 'width:auto;object-fit:contain}', ...alturaFixa] : []
 }
 
 /**
