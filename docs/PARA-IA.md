@@ -142,7 +142,8 @@ vez; é isso que cria a chave de API no CRM e ativa a integração. Um administr
 do CRM entra no webphone com e-mail e senha de um usuário Cliente ou
 Administrador **da empresa do cliente** (a conta da revenda não serve; o login
 rápido só funciona depois) e clica em "Conectar" no cartão. Defina
-`branding.name` antes: a chave nasce com esse nome. Na DataCrazy há um código por
+`branding.name` antes: a chave nasce com esse nome. Depois disso, quem abrir o CRM sem
+usuário no BCVOZ ganha um, com ramal, na primeira entrada. Na DataCrazy há um código por
 e-mail; a Leona não tem chave. Nunca peça para alguém copiar e colar a chave.
 
 ### Dentro de um CRM: `crm: 'auto'`

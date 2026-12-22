@@ -1028,8 +1028,14 @@ nem registro das ligações na conversa.
 4. No cartão **"Conectar"**, aceite os termos e clique em **Conectar**. O SDK
    cria a chave, entrega ao servidor e a integração fica ativa. Ninguém copia
    nem cola chave.
-5. Pronto: o cartão some para a empresa inteira, e os atendentes que têm ramal
-   passam a entrar pelo login rápido.
+5. Pronto: o cartão some para a empresa inteira. Cada pessoa que abrir o CRM
+   entra no webphone sozinha, sem senha e sem aceite; quem ainda não tem usuário
+   ganha um (perfil Atendente), com ramal, na primeira entrada.
+
+**Cadastre a empresa no BCVOZ com um e-mail da revenda, não com o do cliente.**
+Administrador do BCVOZ entra com e-mail e senha, por segurança: se o e-mail do
+cliente já for o do administrador, ele não terá o login rápido (a não ser que
+ele mesmo faça a primeira conexão).
 
 | CRM | O que a primeira conexão faz |
 |---|---|
