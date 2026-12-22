@@ -9,7 +9,7 @@ import { manterSessao } from './sessao.js'
 import { normalizarEmail } from './login.js'
 import { normalizarCrm, criarClienteCrm } from './crm.js'
 import { adaptadorDaPagina, idsDosBotoes, idsDoLogarCom } from './crm/adaptadores.js'
-import { criarChromeDaPagina, carregarCrm } from './crm/pagina.js'
+import { criarChromeDaPagina, criarFetchDoCrm, carregarCrm } from './crm/pagina.js'
 import {
   normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, cssDaMarcaNoCrm, marcaNaTela,
   nomeDaChave, SELETOR_NO_CRM,
@@ -135,6 +135,10 @@ export function createWidget(options) {
     // { tipo, token } soma o login com o token que o próprio CRM entrega
     // (src/crm.js). { botoes: { whatsapp: false } } esconde um botão.
     crm,
+    // false: ninguém entra pelo CRM, só com e-mail e senha (ou com `session`).
+    // Some o "Entrar" da página e da tela de login, e param a entrada e a troca
+    // automáticas. Os botões de ligar continuam. Ver src/crm/pagina.js.
+    quickLogin = true,
     // false (padrão): o tamanho fica travado em 380x640 — sem alças nas
     // bordas e sem encaixe ao arrastar. A janela continua arrastável. A largura
     // só muda pelo botão de Recentes. true devolve o redimensionamento livre.
@@ -149,6 +153,7 @@ export function createWidget(options) {
   let sessaoAtual = session || (token ? { vxToken: token } : null)
 
   // `crm: 'auto'` (ou um id) vira { tipo }; o objeto vale como veio.
+  const loginRapido = quickLogin !== false
   const crmPedido = typeof crm === 'string' ? { tipo: crm }
     : (crm && typeof crm === 'object' ? crm : null)
   // O login com o token entregue pelo CRM (src/crm.js) só existe com token. O
@@ -593,7 +598,7 @@ export function createWidget(options) {
 
   const sessaoViva = manterSessao({
     // O refreshSession do integrador manda; sem ele, quem renova é o CRM.
-    renovar: refreshSession || (clienteCrm ? renovarPeloCrm : undefined),
+    renovar: refreshSession || (clienteCrm && loginRapido ? renovarPeloCrm : undefined),
     margem: refreshMargin,
     retry: refreshRetry,
     aplicar: aplicarRenovada,
@@ -670,7 +675,7 @@ export function createWidget(options) {
     const regras = []
     if (botoesCfg.whatsapp === false) regras.push('#' + ids.whatsapp + invisivel)
     if (botoesCfg.convencional === false) regras.push('#' + ids.convencional + invisivel)
-    if (botoesCfg.logarCom === false) regras.push('#' + lc.botao + ',#' + lc.fechar + '{display:none!important}')
+    if (botoesCfg.logarCom === false || !loginRapido) regras.push('#' + lc.botao + ',#' + lc.fechar + '{display:none!important}')
     if (!folhaDosBotoes) {
       folhaDosBotoes = document.createElement('style')
       folhaDosBotoes.setAttribute('data-bcvoz-crm-botoes', idAdaptador)
@@ -750,6 +755,7 @@ export function createWidget(options) {
       base,
       versao: version,
       emit,
+      loginRapido,
       webphone: {
         rotas: () => bridge.call('routes'),
         escolherRota: (id) => bridge.call('setRoute', { id }),
@@ -758,6 +764,7 @@ export function createWidget(options) {
       },
     })
     window.__bcvozChrome = chromeDoCrm
+    window.__bcvozFetch = criarFetchDoCrm({ janela: window, loginRapido })
     pintarBotoesDoCrm()
     // Antes do núcleo carregar: a primeira frase dele já nasce com a marca.
     pintarMarcaNoCrm()
@@ -896,7 +903,7 @@ export function createWidget(options) {
      */
     crm: crmPedido && {
       get tipo() { return idAdaptador || (clienteCrm && clienteCrm.tipo) || null },
-      entrar: () => (clienteCrm ? entrarPeloCrm() : semToken('entrar')),
+      entrar: () => (!loginRapido ? Promise.resolve({ status: 'desligado' }) : clienteCrm ? entrarPeloCrm() : semToken('entrar')),
       trocarToken: (t) => { if (!clienteCrm) throw new Error(MSG_SEM_TOKEN('trocarToken')); clienteCrm.trocarToken(t) },
       podeEntrar: () => (clienteCrm ? clienteCrm.podeEntrar() : semToken('podeEntrar')),
       status: () => (clienteCrm ? clienteCrm.status() : semToken('status')),
@@ -937,7 +944,7 @@ export function createWidget(options) {
   // O login rápido sai já: o webphone sobe na tela de login enquanto isso, e
   // a sessão entra pela ponte quando chegar (a ponte guarda o comando até o
   // ready). Com sessão injetada, quem integra já decidiu quem entra.
-  if (clienteCrm && !sessaoAtual) entrarPeloCrm()
+  if (clienteCrm && loginRapido && !sessaoAtual) entrarPeloCrm()
   btnRecentes.addEventListener('click', () => api.toggleRecents())
   ovRecentes.addEventListener('click', () => api.toggleRecents())
 

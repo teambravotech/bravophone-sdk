@@ -67,7 +67,7 @@ for (const a of ADAPTADORES) {
   const partes = [...(a.main ? [[a.main, false]] : []), ...a.arquivos.map((f) => [f, true])]
   for (const [f, embrulhado] of partes) {
     const corpo = comNomeDaChave(f, ler(join(EXT, f)))
-    const trecho = embrulhado ? ';(function (chrome) {\n' + corpo + '\n})(window.__bcvozChrome);' : corpo
+    const trecho = embrulhado ? ';(function (chrome, fetch) {\n' + corpo + '\n})(window.__bcvozChrome, window.__bcvozFetch);' : corpo
     const i = g.indexOf(trecho, pos)
     if (i < 0) { ok = false; onde = f; break }
     pos = i + trecho.length

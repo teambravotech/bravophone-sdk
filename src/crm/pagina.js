@@ -34,6 +34,56 @@ export function ehHostWhatsapp(host) {
   return h === 'wavoip.com' || /\.wavoip\.com$/.test(h)
 }
 
+// ---- `quickLogin: false` (22/12/2026) ----
+//
+// O login rápido do núcleo não tem interruptor: ele tenta entrar ao abrir o CRM,
+// oferece "Entrar com <CRM>" no webphone e troca de usuário sozinho. Em vez de
+// mexer no código da extensão, o SDK responde por fora, em dois lugares:
+//
+//   storage   o anúncio do CRM vai sem `login` (é dele que o webphone tira o
+//             "Entrar com"), e a tentativa não deixa rastro: nem o "Conectando…",
+//             nem a trava de 30 min, que seguraria o login se a opção voltar;
+//   fetch     as rotas de login respondem na hora, sem ir ao servidor.
+//
+// O dono da sessão fica escondido do núcleo: sem dono, a troca automática não roda.
+const ABERTOS = 'bravophoneCrmsAbertos'
+const RASTRO_DO_LOGIN = /^bravophone[A-Z]\w*(Conectando|Tentativa)$/
+const DONO_DA_SESSAO = /^bravophone[A-Z]\w*Dono$/
+const ROTA_DE_LOGIN = /\/api\/pabx\/(?:crm\/[^/?#]+\/login|login-jurichat)(?:[?#]|$)/
+const ROTA_PODE_ENTRAR = /\/api\/pabx\/(?:crm\/[^/?#]+|jurichat)\/pode-entrar(?:[?#]|$)/
+
+function semLogin(mapa) {
+  const limpar = (e) => (e && typeof e === 'object' ? { ...e, login: null } : e)
+  const out = {}
+  for (const [id, e] of Object.entries(mapa || {})) {
+    out[id] = limpar(e)
+    if (e && e.abas) out[id].abas = Object.fromEntries(Object.entries(e.abas).map(([k, a]) => [k, limpar(a)]))
+  }
+  return out
+}
+
+/**
+ * O `fetch` que o núcleo e os adaptadores enxergam. Com o login rápido ligado é
+ * o da página, lido a cada chamada (o CRM pode trocá-lo depois).
+ *
+ * @param {{ janela: Window, loginRapido?: boolean }} o
+ */
+export function criarFetchDoCrm({ janela, loginRapido = true }) {
+  if (loginRapido) return (...a) => janela.fetch(...a)
+  const responder = (corpo) => Promise.resolve(new Response(JSON.stringify(corpo), {
+    status: 200, headers: { 'content-type': 'application/json' },
+  }))
+  return (alvo, ...resto) => {
+    const url = String((alvo && alvo.url) || alvo || '')
+    if (ROTA_PODE_ENTRAR.test(url)) return responder({ ok: true, pode: false })
+    if (ROTA_DE_LOGIN.test(url)) {
+      // A frase aparece para quem clicou em ligar sem estar logado, ou acabou de conectar o CRM.
+      return responder({ ok: false, status: 'desligado', message: 'O login rápido está desligado aqui. Entre no webphone com e-mail e senha.' })
+    }
+    return janela.fetch(alvo, ...resto)
+  }
+}
+
 function lerCru(raw) {
   if (raw === null || raw === undefined) return undefined
   try { return JSON.parse(raw) } catch { return raw }
@@ -48,8 +98,9 @@ function lerCru(raw) {
  * @param {string} o.versao                 a versão que getManifest() responde
  * @param {(evento: string, dados: object) => void} [o.emit]
  * @param {typeof fetch} [o.fetch]
+ * @param {boolean} [o.loginRapido]         false: ver `quickLogin: false`, acima
  */
-export function criarChromeDaPagina({ armazem, janela, webphone, base, versao, emit, fetch: f }) {
+export function criarChromeDaPagina({ armazem, janela, webphone, base, versao, emit, fetch: f, loginRapido = true }) {
   const buscar = f || ((...a) => fetch(...a))
   const avisar = emit || (() => {})
   const ouvintes = new Set()
@@ -85,12 +136,18 @@ export function criarChromeDaPagina({ armazem, janela, webphone, base, versao, e
         const out = {}
         // Objeto = chaves com valor padrão, como na API do Chrome.
         if (pedido && typeof pedido === 'object' && !Array.isArray(pedido)) Object.assign(out, pedido)
-        for (const k of chaves(pedido)) { const v = ler(k); if (v !== undefined) out[k] = v }
+        for (const k of chaves(pedido)) {
+          if (!loginRapido && DONO_DA_SESSAO.test(k)) continue
+          const v = ler(k)
+          if (v !== undefined) out[k] = v
+        }
         return responder(cb, out)
       },
       set(itens, cb) {
         const mudou = {}
-        for (const [k, v] of Object.entries(itens || {})) {
+        for (const [k, pedido] of Object.entries(itens || {})) {
+          if (!loginRapido && RASTRO_DO_LOGIN.test(k)) continue
+          const v = !loginRapido && k === ABERTOS ? semLogin(pedido) : pedido
           const antes = ler(k)
           try { armazem.setItem(ns + k, JSON.stringify(v)) } catch (err) { console.warn('[BCVoz crm] storage cheio:', err.message) }
           mudou[k] = { newValue: v, ...(antes !== undefined ? { oldValue: antes } : {}) }

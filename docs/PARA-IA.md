@@ -155,6 +155,11 @@ de usuário, "Entrar no BCVOZ". Não monte nada disso à mão.
 
 - Esconder um botão: `crm: { botoes: { whatsapp: false } }` ou
   `BCVoz.crm.botoes({ whatsapp: false })`.
+- Desligar o login rápido: `init({ crm: 'auto', quickLogin: false })`. A pessoa
+  entra com e-mail e senha; os botões de ligar e o cartão "Conectar" continuam.
+  `botoes.logarCom: false` só esconde o botão da página, não desliga o login.
+- CRM fora dessa lista: **não passe `crm`**. Não há login rápido nem botões na
+  conversa; a pessoa entra com e-mail e senha e o seu botão chama `BCVoz.call()`.
 - Ligar com um botão próprio: `BCVoz.crm.botao(elemento, 'whatsapp')`, ou
   `BCVoz.crm.ligar('whatsapp' | 'convencional')` por código. É a regra do botão
   do núcleo (número do canal, menu). Não escolha a rota à mão com `setRoute`.

@@ -209,6 +209,8 @@ O UMD expõe `window.BCVoz`. **Não** use `BCVoz.default`.
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` **exige** `hostUrl` |
 | `hostUrl` | `string` | — | Só em `hosted`; sem default, de propósito |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`; deve terminar em `/` |
+| `crm` | `'auto' \| string \| object` | — | Só dentro de Juríchat, BravoChat, Fluxo Jurídico, Z-PRO, DataCrazy ou Leona: botões na conversa e login rápido. **Em outro CRM, não passe**: use `call()` no seu botão |
+| `quickLogin` | `boolean` | `true` | `false` desliga o login rápido do CRM; a pessoa entra com e-mail e senha. Os botões de ligar continuam |
 | `frame` | `'none' \| 'bar'` | `'none'` | Sem barra, igual à extensão; `'bar'` põe a barra de título |
 | `position` | `'bottom-right' \| 'bottom-left' \| 'top-right' \| 'top-left'` | `'bottom-right'` | Canto inicial |
 | `open` | `boolean` | `false` | `false` = começa recolhido na aba lateral |

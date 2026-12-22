@@ -216,7 +216,7 @@ async function buildCrms() {
     for (const arq of a.arquivos) {
       partes.push(`/* ---- ${arq} (mundo isolado: o chrome é o do SDK) ---- */`)
       const corpo = comNomeDaChave(arq, await readFile(join(EXT, arq), 'utf8'))
-      partes.push(';(function (chrome) {\n' + corpo + '\n})(window.__bcvozChrome);')
+      partes.push(';(function (chrome, fetch) {\n' + corpo + '\n})(window.__bcvozChrome, window.__bcvozFetch);')
     }
     await writeFile(join(destino, a.id + '.js'), partes.join('\n') + '\n', 'utf8')
   }

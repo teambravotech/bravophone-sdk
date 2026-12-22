@@ -640,6 +640,35 @@ BCVoz.init({ crm: { tipo: 'auto', botoes: { whatsapp: false } } })
 BCVoz.crm.botoes({ whatsapp: true, convencional: false, logarCom: false })
 ```
 
+**Desligar o login rápido** — a pessoa entra só com e-mail e senha:
+
+```js
+BCVoz.init({ crm: 'auto', quickLogin: false })
+```
+
+| Com `quickLogin: false` | |
+|---|---|
+| "Entrar no BCVOZ" na página do CRM | some |
+| "Entrar com <CRM>" na tela de login | some |
+| Entrada e troca automáticas de usuário | desligadas, sem aviso na tela |
+| Login com `crm.token` e `BCVoz.crm.entrar()` | desligados; `entrar()` devolve `{ status: 'desligado' }` |
+| Login com e-mail e senha, `session` e `refreshSession` | continuam |
+| Botões de ligar e registro das ligações | continuam |
+| Cartão "Conectar" | continua: é ele que ativa o registro das ligações no CRM |
+
+O padrão é `true`. Quem já estava logado continua até sair ou a sessão vencer.
+`botoes.logarCom: false` é outra coisa: esconde só o botão da página, e o login
+rápido continua funcionando.
+
+**O CRM não é um dos seis?** Então não passe `crm`. Sem ele não há login rápido
+nem os botões na conversa: a pessoa entra com e-mail e senha, e o seu botão liga
+com `BCVoz.call()`:
+
+```js
+BCVoz.init({ quickLogin: false })          // sem crm; o quickLogin deixa a intenção escrita
+BCVoz.call('5511999999999', { name: 'Maria' })
+```
+
 **Um botão seu que liga** — pela mesma regra do nosso (número do canal, menu,
 clique direito para trocar):
 
@@ -757,6 +786,8 @@ arraste continuam desligados, como sempre estiveram no host standalone.
 | `frame` | `'none' \| 'bar'` | `'none'` | Moldura da janela — ver abaixo |
 | `dockTop` | `'max' \| 'top-half'` | `'max'` | O que arrastar até a borda superior faz |
 | `resizable` | `boolean` | `false` | Travado em 380×640 por padrão; `true` libera alças e encaixe |
+| `crm` | `string \| object` | — | O CRM da página (`'auto'` reconhece): botões na conversa e login rápido — ver acima |
+| `quickLogin` | `boolean` | `true` | `false` desliga o login rápido do CRM: só e-mail e senha — ver acima |
 | `recents` | `boolean` | `true` | Botão que abre o painel de Recentes (largura 660) |
 | `title` | `string` | `'BCVOZ'` | Texto da barra (só com `frame: 'bar'`) |
 | `device` | `{ hostname?, user? }` | — | Identifica a máquina no REGISTER (`X-Bravo-Device-*`) — ver abaixo |

@@ -100,6 +100,10 @@ const BCVoz = {
    *   `{ tipo, botoes: { whatsapp, convencional, logarCom } }` esconde botões,
    *   e `token` (+ `apiHost`, `instancia`, `login`, `renovar`) soma o login com
    *   o token que o próprio CRM entrega. Só em `mode: 'srcdoc'`.
+   * @param {boolean} [opts.quickLogin]  `false` desliga o login rápido do CRM
+   *   (padrão: true): some o "Entrar" da página e o "Entrar com" da tela de
+   *   login, e ninguém entra nem é trocado sozinho. A pessoa usa e-mail e senha.
+   *   Os botões de ligar e o cartão "Conectar" continuam.
    */
   init(opts = {}) {
     if (instance) return instance

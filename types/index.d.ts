@@ -258,7 +258,10 @@ export interface BCVozCrmAPI {
    * números abre embaixo do seu. Devolve a função que desfaz.
    */
   botao(elemento: Element | string, tipo: 'whatsapp' | 'convencional', opcoes?: { trocar?: boolean }): () => void
-  /** Com `crm.token`: refaz o login com o token. O resultado chega em `crm:status`. */
+  /**
+   * Com `crm.token`: refaz o login com o token. O resultado chega em `crm:status`.
+   * Com `quickLogin: false`, não entra e devolve `{ status: 'desligado' }`.
+   */
   entrar(): Promise<{ status: string }>
   /** Com `crm.token`: a pessoa trocou de conta no CRM. Não entra sozinho: chame `entrar()`. */
   trocarToken(token: string): void
@@ -333,6 +336,14 @@ export interface BCVozOptions {
    * também. Com `session`, ele não faz login, mas `BCVoz.crm` e os botões valem.
    */
   crm?: BCVozCrmTipo | 'auto' | BCVozCrm
+  /**
+   * `false` desliga o login rápido do CRM: a pessoa entra com e-mail e senha.
+   * Some o "Entrar" da página do CRM e o "Entrar com" da tela de login, e param
+   * a entrada automática, a troca automática de usuário e o login com
+   * `crm.token`. Os botões de ligar e o cartão "Conectar" continuam.
+   * Padrão: `true`. Sem `crm` não há login rápido, com ou sem esta opção.
+   */
+  quickLogin?: boolean
   /**
    * Sessão do `/api/voxfree/login`, repassada inteira. É o caminho correto:
    * o webphone precisa de `sip` e `ramal` para registrar.

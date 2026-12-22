@@ -55,6 +55,7 @@
 <script>
   // ?marca=acme (feminina, com símbolo e links) · ?marca=vazia (sem marca) · sem nada: BCVOZ
   // ?tela=entrar (o servidor recusa o login rápido) · ?tela=conectar (a empresa ainda não conectou)
+  // ?login=senha (quickLogin: false: ninguém entra pelo CRM)
   const QS = new URLSearchParams(location.search)
   const SIMBOLO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#f59e0b"/><path d="M9 23 16 8l7 15z" fill="#fff"/></svg>')
   const MARCAS = {
@@ -138,6 +139,7 @@
   BCVoz.init({
     hostBase: 'http://localhost:5174/',
     crm: 'auto',
+    quickLogin: QS.get('login') !== 'senha',
     open: false,
     branding: MARCAS[QS.get('marca')],
   })
