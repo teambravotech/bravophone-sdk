@@ -100,7 +100,7 @@ Chame uma vez, com o `<body>` já existindo. Devolve a instância.
 | `token` | `string` | — | Sessão do usuário, emitida pelo backend do integrador |
 | `email` | `string` | — | **Só sem sessão.** A tela de login do webphone sobe com este e-mail preenchido; a pessoa digita só a senha. Só em `srcdoc` |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da mídia. Sem isto, o webphone usa só os candidatos do navegador — e fica mudo se ele não gerar nenhum |
-| `branding` | `{ name?, logo?, titleLogo?, palette?, links? }` | — | White-label. `name` escreve o nome do cliente no lugar do logotipo, no titulo da janela e nos textos (`name: ''` deixa tudo vazio); `logo: false\|url` e o logotipo da tela de login (+ `logoLight`, `logoHeight`); `titleLogo` e o da barra da janela, lido a 16px (+ `titleLogoLight`, `titleLogoHeight`) e NAO herda de `logo`; `palette` (ver `BCVoz.palettes`) ou `color`/`colorHover`/`surface`/`surfaceLight` em hex pintam a moldura; `links: false\|{ signup, support, portal }`. `false` tira, URL troca. `name`, `logo` e `links` só em `srcdoc`; cor e `titleLogo` nos dois modos |
+| `branding` | `BCVozBranding` | — | White-label completo (webphone e CRM). `name` troca "BCVOZ" em todos os textos, no título e no nome da chave de API criada no CRM (`name: ''` = sem marca); `article: 'o'\|'a'`; `texts: { 'frase original': 'sua frase' }`; `logo: false\|url` é o da tela de login (+ `logoLight`, `logoHeight`); `headerLogo` o do cabeçalho; `titleLogo` o da barra (`frame: 'bar'`); `icon` o símbolo no CRM; `palette` (ver `BCVoz.palettes`) ou `color`/`colorHover`/`surface`/`surfaceLight` em hex; `links: false\|{ signup, support, portal, sales, speedtest, status, help, terms }`: URL troca, `false` tira e, **com `name`, o que não for informado some**. Só cor e `titleLogo` valem em `hosted` |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` exige `hostUrl` e um host publicado |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`. Deve terminar em `/` |
 | `hostUrl` | `string` | domínio oficial | Só em `hosted` |
@@ -133,8 +133,17 @@ da pessoa, `init({ email: 'ana@empresa.com.br' })` entrega a tela preenchida.
 recarregar). Logo do login: `logo`; do cabeçalho depois do login: `headerLogo`
 (sem ele, `titleLogo`, depois `logo`); da barra: `titleLogo`, só com
 `frame: 'bar'`. O padrão de `frame` é `'none'` desde a 0.10.0 — a janela fica
-igual à da extensão. `setBranding` substitui a marca inteira; o nome nas frases
-só muda recarregando.
+igual à da extensão. `setBranding` substitui a marca inteira, textos e links
+incluídos, sem recarregar. Não troque textos por conta própria no DOM do
+webphone: use `name` e `texts`.
+
+**Revenda: a primeira conexão.** Cada empresa cliente precisa ser conectada uma
+vez; é isso que cria a chave de API no CRM e ativa a integração. Um administrador
+do CRM entra no webphone com e-mail e senha de um usuário Cliente ou
+Administrador **da empresa do cliente** (a conta da revenda não serve; o login
+rápido só funciona depois) e clica em "Conectar" no cartão. Defina
+`branding.name` antes: a chave nasce com esse nome. Na DataCrazy há um código por
+e-mail; a Leona não tem chave. Nunca peça para alguém copiar e colar a chave.
 
 ### Dentro de um CRM: `crm: 'auto'`
 

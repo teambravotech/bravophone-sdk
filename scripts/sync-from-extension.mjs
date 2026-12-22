@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url'
 import { caminhoDaExtensao, NOMES } from './extensao.mjs'
 import { ADAPTADORES } from '../src/crm/adaptadores.js'
 import { imagensComBase, imagensSoltas } from './imagens.mjs'
+import { comNomeDaChave } from './nome-da-chave.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -185,8 +186,9 @@ async function main() {
  * Gera host/crm/<id>.js: o núcleo e o adaptador de cada CRM, da extensão.
  *
  * O SDK roda o código da extensão nos CRMs (pedido do Vinicius, 21/12/2026: ela
- * já sabe onde fica cada coisa em cada CRM). Nada é reescrito: os arquivos
- * entram byte a byte, na ordem do manifest — o script MAIN primeiro, como veio,
+ * já sabe onde fica cada coisa em cada CRM). Os arquivos entram byte a byte —
+ * menos o nome da chave de API, que é da marca do cliente
+ * (scripts/nome-da-chave.mjs) —, na ordem do manifest — o script MAIN primeiro, como veio,
  * e os do mundo isolado embrulhados para enxergar o `chrome` do SDK
  * (src/crm/pagina.js) em vez do `window.chrome` da página. A lista é
  * src/crm/adaptadores.js; scripts/smoke-crm-sync.mjs confere o resultado.
@@ -200,7 +202,7 @@ async function buildCrms() {
   for (const a of ADAPTADORES) {
     const partes = [
       `/*! host/crm/${a.id}.js — gerado por scripts/sync-from-extension.mjs a partir da extensão ${versao}.`,
-      ' *  NÃO EDITE: o código abaixo é o da extensão, como veio. */',
+      ' *  NÃO EDITE: o código abaixo é o da extensão (muda só o nome da chave de API). */',
       `window.__bcvozCrmExtensao = ${JSON.stringify(versao)};`,
     ]
     if (a.main) {
@@ -209,7 +211,8 @@ async function buildCrms() {
     }
     for (const arq of a.arquivos) {
       partes.push(`/* ---- ${arq} (mundo isolado: o chrome é o do SDK) ---- */`)
-      partes.push(';(function (chrome) {\n' + (await readFile(join(EXT, arq), 'utf8')) + '\n})(window.__bcvozChrome);')
+      const corpo = comNomeDaChave(arq, await readFile(join(EXT, arq), 'utf8'))
+      partes.push(';(function (chrome) {\n' + corpo + '\n})(window.__bcvozChrome);')
     }
     await writeFile(join(destino, a.id + '.js'), partes.join('\n') + '\n', 'utf8')
   }

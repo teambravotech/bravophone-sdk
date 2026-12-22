@@ -53,6 +53,15 @@
 </main>
 
 <script>
+  // ?marca=acme (feminina, com símbolo e links) · ?marca=vazia (sem marca) · sem nada: BCVOZ
+  // ?tela=entrar (o servidor recusa o login rápido) · ?tela=conectar (a empresa ainda não conectou)
+  const QS = new URLSearchParams(location.search)
+  const SIMBOLO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#f59e0b"/><path d="M9 23 16 8l7 15z" fill="#fff"/></svg>')
+  const MARCAS = {
+    acme: { name: 'Acme Voz', article: 'a', icon: SIMBOLO, palette: 'teal',
+      links: { support: 'https://wa.me/5511900000000', terms: 'https://acme.example/termos' } },
+    vazia: { name: '', links: false },
+  }
   // ---- a página do Z-PRO, como o app a deixa ----
   const API_ZPRO = 'https://apichat.sevix.test'
   const BCVOZ = 'https://pabx.teambravotech.com'   // o API_BCVOZ do núcleo
@@ -103,11 +112,13 @@
       log('→ BCVOZ', init.method || 'GET', u.pathname, corpo ? Object.keys(corpo) : '')
       if (/\/api\/pabx\/crm\/zpro\/pode-entrar$/.test(u.pathname)) return responder({ ok: true, pode: true })
       if (/\/api\/pabx\/crm\/zpro\/login$/.test(u.pathname)) {
+        if (QS.get('tela') === 'entrar') return responder({ ok: false, status: 'erro', message: 'O BCVOZ não encontrou o seu ramal. Fale com o suporte do BCVOZ.' }, 409)
         return responder({ ok: true, status: 'logado', pabxToken: 'vx-simulado', vxToken: 'vx-simulado', expiresIn: 3600,
           sip: 'sip.simulado', tenant: '393', ramal: '2001', clienteId: '393', email: 'ana@empresa.com.br',
           extension: { username: '393_2001', password: 'senha-simulada', server: 'sip.simulado' } })
       }
-      if (/\/api\/pabx\/crm\/zpro\/status$/.test(u.pathname)) return responder({ ok: true, integrada: true, podeConectar: false })
+      if (/\/api\/pabx\/crm\/zpro\/status$/.test(u.pathname)) return responder(QS.get('tela') === 'conectar'
+        ? { ok: true, integrada: false, podeConectar: true } : { ok: true, integrada: true, podeConectar: false })
       return responder({ ok: false, message: 'não simulado' }, 404)
     }
     return real(url, init)
@@ -128,7 +139,17 @@
     hostBase: 'http://localhost:5174/',
     crm: 'auto',
     open: false,
+    branding: MARCAS[QS.get('marca')],
   })
+  // O webphone, no iframe, também fala com as APIs simuladas: sem isto ele levava
+  // o token de mentira ao servidor de verdade, que respondia 401.
+  const quadro = document.querySelector('[data-bravophone]').shadowRoot.querySelector('iframe')
+  // A vigia continua: o webphone recarrega ao entrar, e o documento novo vem limpo.
+  const simulado = (u, i) => window.fetch(u, i)
+  setInterval(() => {
+    const w = quadro.contentWindow
+    if (w && w.__bcvozBase && w.fetch !== simulado) { w.fetch = simulado; w.navigator.sendBeacon = () => true }
+  }, 1)
   // Tudo o que o núcleo pede ao "background": o SDK responde (src/crm/pagina.js).
   const enviar = window.__bcvozChrome.runtime.sendMessage
   window.__bcvozChrome.runtime.sendMessage = function (msg, cb) {

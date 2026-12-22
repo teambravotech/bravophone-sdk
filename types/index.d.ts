@@ -72,18 +72,33 @@ export interface BCVozPalette {
  */
 export interface BCVozBranding {
   /**
-   * O nome do cliente, escrito no lugar do logotipo — e usado também no
-   * título da janela e nas frases da interface que citam a marca
-   * ("Acesse seu webphone BCVOZ" vira "Acesse seu webphone Acme").
+   * O nome do cliente. Entra em tudo que cita o BCVOZ: no lugar do logotipo,
+   * no título da janela, nas frases do webphone, no que o SDK põe na página do
+   * CRM, nas mensagens do servidor e no nome da chave de API que a primeira
+   * conexão cria no CRM.
    *
-   * `''` (ou `false`) quer dizer **nada**: o espaço do logotipo fica vazio, a
-   * barra fica sem título e a palavra some dos textos. Não passar a chave
-   * deixa tudo como está (BCVOZ).
+   * `''` (ou `false`) é **sem marca**: o nome some, e no meio de uma frase vira
+   * "webphone" ("Entrar no webphone"). Não passar a chave deixa tudo como está.
+   *
+   * Com `name`, os `links` que você não informar somem.
    *
    * Uma linha, até 40 caracteres. `logo` tem precedência no espaço da imagem;
    * `title` tem precedência na barra da janela.
    */
   name?: false | string
+  /** O artigo do nome: "Entrar no Acme" (`'o'`, o padrão) ou "na Acme Voz" (`'a'`). */
+  article?: 'o' | 'a'
+  /**
+   * Frases escolhidas uma a uma. A chave é a frase inteira, com "BCVOZ" ou já
+   * com o seu nome: `{ 'Entrar no BCVOZ': 'Ligar pela Acme' }`.
+   */
+  texts?: Record<string, string>
+  /**
+   * O símbolo no botão "Entrar" e nos avisos que o SDK põe na página do CRM.
+   * Sem ele, vale o logo do cabeçalho (`headerLogo`, `titleLogo` ou `logo`);
+   * com `name` e sem nenhum, o espaço some. `https:` ou `data:image/…`.
+   */
+  icon?: false | string
   /**
    * O logotipo acima do "Entrar" — a marca inteira, que ali tem espaço.
    * `false` tira; uma URL (`https:` ou `data:image/…`) põe a sua no lugar,
@@ -151,17 +166,27 @@ export interface BCVozBranding {
   /** O mesmo, no tema claro. */
   surfaceLight?: string
   /**
-   * Os três links do rodapé do login. `false` tira os três de uma vez;
-   * por chave, `false` tira aquele e uma URL troca o destino.
+   * Os links e contatos do BCVOZ, em qualquer tela. `false` tira todos; por
+   * chave, `false` tira aquele e uma URL troca o destino. **Com `name`, o que
+   * não for informado some.**
    *
-   * - `signup`: "Criar conta" (portal do BCVOZ)
-   * - `support`: "Suporte" (grupo de WhatsApp do BCVOZ)
-   * - `portal`: "Portal BCVOZ"
+   * - `signup`: "Criar conta"
+   * - `support`: "Suporte"
+   * - `portal`: o portal
+   * - `sales`: "Falar com vendas"
+   * - `speedtest`: teste de velocidade
+   * - `terms`: os termos do aceite da primeira conexão (sem ele, a frase fica sem link)
+   * - `status`, `help`: status e ajuda
    */
   links?: false | {
     signup?: false | string
     support?: false | string
     portal?: false | string
+    sales?: false | string
+    speedtest?: false | string
+    terms?: false | string
+    status?: false | string
+    help?: false | string
   }
 }
 
@@ -588,9 +613,8 @@ export interface BCVozAPI {
   /**
    * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do
    * `branding` do init. Substitui a marca inteira (o que não vier volta ao de
-   * fábrica). Logotipos, cores, nome no lugar do logotipo e links escondidos
-   * mudam na hora; o nome dentro das frases e a troca de destino de um link só
-   * mudam recarregando — o SDK avisa no console.
+   * fábrica). Logotipos, cores, textos, símbolo e links mudam na hora, no
+   * webphone e na página do CRM.
    */
   setBranding(branding: BCVozBranding): { ok: true }
   /** Informa (ou troca) o hostname/usuário enviados no REGISTER. */

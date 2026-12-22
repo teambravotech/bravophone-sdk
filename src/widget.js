@@ -11,8 +11,10 @@ import { normalizarCrm, criarClienteCrm } from './crm.js'
 import { adaptadorDaPagina, idsDosBotoes, idsDoLogarCom } from './crm/adaptadores.js'
 import { criarChromeDaPagina, carregarCrm } from './crm/pagina.js'
 import {
-  normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, trocasDeLink, nomeNosTextos,
+  normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, cssDaMarcaNoCrm, marcaNaTela,
+  nomeDaChave, SELETOR_NO_CRM,
 } from './marca.js'
+import { motorDaMarca } from './marca-textos.js'
 
 const DEFAULTS = {
   // 380x640 é a geometria da janela nativa da extensão — o layout do
@@ -619,6 +621,14 @@ export function createWidget(options) {
       doc.head.appendChild(folha)
     }
     folha.textContent = cssDaMarca(marca) || ''
+    // Os textos e os links. Sem marca no init o srcdoc não instalou o motor:
+    // ele entra agora, no mesmo lugar.
+    const dentro = frameEl.contentWindow
+    const naTela = marcaNaTela(marca)
+    if (dentro && dentro.MutationObserver && (dentro.__bcvozMarca || naTela)) {
+      if (!dentro.__bcvozMarca) dentro.__bcvozMarca = motorDaMarca(dentro)
+      dentro.__bcvozMarca.trocar(naTela)
+    }
   }
   if (srcdoc) frameEl.addEventListener('load', () => { if (marcaMudou) aplicarMarcaNoWebphone() })
 
@@ -667,6 +677,28 @@ export function createWidget(options) {
       ;(document.head || document.documentElement).appendChild(folhaDosBotoes)
     }
     folhaDosBotoes.textContent = regras.join('\n')
+  }
+
+  /**
+   * A marca do cliente no que o núcleo põe na página do CRM: textos, links, o
+   * símbolo do botão "Entrar" e o nome da chave de API que a conexão cria lá.
+   * Só nos nossos elementos — o texto do CRM não é tocado.
+   */
+  let motorDoCrm = null
+  let folhaDaMarcaNoCrm = null
+  function pintarMarcaNoCrm() {
+    if (!idAdaptador) return
+    window.__bcvozNomeDaChave = nomeDaChave(marca) || undefined
+    const css = cssDaMarcaNoCrm(marca)
+    if (css && !folhaDaMarcaNoCrm) {
+      folhaDaMarcaNoCrm = document.createElement('style')
+      folhaDaMarcaNoCrm.setAttribute('data-bcvoz-crm-marca', idAdaptador)
+      ;(document.head || document.documentElement).appendChild(folhaDaMarcaNoCrm)
+    }
+    if (folhaDaMarcaNoCrm) folhaDaMarcaNoCrm.textContent = css
+    const naTela = marcaNaTela(marca)
+    if (naTela && !motorDoCrm && window.MutationObserver) motorDoCrm = motorDaMarca(window, { seletor: SELETOR_NO_CRM })
+    if (motorDoCrm) motorDoCrm.trocar(naTela)
   }
 
   /** Liga pela regra do botão do núcleo, para a conversa aberta no CRM. */
@@ -727,6 +759,8 @@ export function createWidget(options) {
     })
     window.__bcvozChrome = chromeDoCrm
     pintarBotoesDoCrm()
+    // Antes do núcleo carregar: a primeira frase dele já nasce com a marca.
+    pintarMarcaNoCrm()
     carregarCrm({ id: idAdaptador, base })
       .then(() => emit('crm:pronto', { tipo: idAdaptador, extensao: window.__bcvozCrmExtensao || null }))
       .catch((err) => emit('error', { message: 'crm: ' + err.message }))
@@ -823,16 +857,12 @@ export function createWidget(options) {
 
     /**
      * Troca a marca com o webphone aberto, sem recarregá-lo: as cores da
-     * moldura, a barra (com `frame: 'bar'`) e, no srcdoc, os logotipos e o nome
-     * escrito no login e no cabeçalho. Substitui a marca inteira — o que não
-     * vier volta ao de fábrica, como no init.
-     *
-     * O que só muda recarregando, e por isso só avisa: o nome dentro das frases
-     * (o bundle traduz os textos ao subir) e a TROCA de destino de um link
-     * (esconder vale na hora). Recarregar derrubaria uma ligação em curso.
+     * moldura, a barra (com `frame: 'bar'`) e, no srcdoc, os logotipos, os textos
+     * e os links — no webphone e na página do CRM. Substitui a marca inteira: o
+     * que não vier volta ao de fábrica, como no init. Recarregar derrubaria uma
+     * ligação em curso; por isso nada aqui recarrega.
      */
     setBranding(novo) {
-      const anterior = marca
       marca = normalizarMarca(novo)
 
       const css = cssDaMarcaNaMoldura(marca)
@@ -848,19 +878,13 @@ export function createWidget(options) {
 
       if (srcdoc) {
         aplicarMarcaNoWebphone()
+        pintarMarcaNoCrm()
       } else {
         const perdidos = soNoSrcdoc(marca)
         if (perdidos.length) {
           console.warn("[BCVoz] setBranding: branding." + perdidos.join(', branding.') +
             " só vale em mode 'srcdoc'. As cores e o titleLogo foram aplicados.")
         }
-      }
-      if (nomeNosTextos(anterior) !== nomeNosTextos(marca)) {
-        console.warn('[BCVoz] setBranding: o nome nas frases do webphone só muda ao recarregar a página; ' +
-          'no lugar do logotipo ele já mudou.')
-      }
-      if (JSON.stringify(trocasDeLink(anterior)) !== JSON.stringify(trocasDeLink(marca))) {
-        console.warn('[BCVoz] setBranding: trocar o destino de um link só vale ao recarregar; esconder vale já.')
       }
       return { ok: true }
     },
@@ -888,6 +912,8 @@ export function createWidget(options) {
       destruido = true
       if (chromeDoCrm) chromeDoCrm.desligar()
       if (folhaDosBotoes) folhaDosBotoes.remove()
+      if (motorDoCrm) motorDoCrm.parar()
+      if (folhaDaMarcaNoCrm) folhaDaMarcaNoCrm.remove()
       clearTimeout(revealTimer)
       sessaoViva.parar()
       ramalWatcher?.parar()

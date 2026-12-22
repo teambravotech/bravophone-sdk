@@ -187,7 +187,7 @@ td { color: var(--ink-2); }
   O softphone BCVOZ como uma janela flutuante em qualquer página web.
   Uma linha de <code>&lt;script&gt;</code>, sem dependências, 30&nbsp;kB.
 </p>
-<p class="versao">versão 0.7.1 · apenas navegador</p>
+<p class="versao">versão 0.10.0 · apenas navegador</p>
 
 <h2 id="instalar">Instalação</h2>
 
@@ -222,7 +222,7 @@ fetch(<span class="c-str">'https://data.jsdelivr.com/v1/packages/npm/@bcvoz/webp
 
 <p>Para travar numa versão — integração de terceiros, política de build ou SRI:</p>
 
-<pre><code>&lt;script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.7.1/dist/bcvoz.umd.js"&gt;&lt;/script&gt;</code></pre>
+<pre><code>&lt;script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.10.0/dist/bcvoz.umd.js"&gt;&lt;/script&gt;</code></pre>
 
 <p>Por npm:</p>
 
@@ -245,11 +245,12 @@ fetch(<span class="c-str">'https://data.jsdelivr.com/v1/packages/npm/@bcvoz/webp
 <tr><td><code>token</code></td><td><code>string</code></td><td>—</td><td>Sessão do usuário, emitida pelo <strong>seu</strong> backend</td></tr>
 <tr><td><code>email</code></td><td><code>string</code></td><td>—</td><td>Só <strong>sem</strong> sessão: a tela de login sobe com este e-mail</td></tr>
 <tr><td><code>iceServers</code></td><td><code>RTCIceServer[]</code></td><td>—</td><td>STUN/TURN da mídia; sem eles, só os candidatos do navegador</td></tr>
-<tr><td><code>branding</code></td><td><code>object</code></td><td>—</td><td><code>{ name, logo, titleLogo, palette, links }</code> — a sua marca no lugar da nossa: nome, logotipo da tela de login (<code>logo</code>, <code>logoLight</code>, <code>logoHeight</code>), logotipo da barra da janela (<code>titleLogo</code>, <code>titleLogoLight</code>, <code>titleLogoHeight</code>, lido a 16px e sem herdar de <code>logo</code>) e a cor da moldura (<code>palette</code> ou <code>color</code>/<code>surface</code> em hex)</td></tr>
+<tr><td><code>branding</code></td><td><code>object</code></td><td>—</td><td>A sua marca no lugar da nossa, no webphone e no CRM: <code>name</code> (textos, título e chave de API), <code>article</code>, <code>texts</code>, <code>logo</code>, <code>headerLogo</code>, <code>titleLogo</code>, <code>icon</code>, <code>links</code> e a cor (<code>palette</code> ou <code>color</code>/<code>surface</code> em hex). Com <code>name</code>, o link que você não informar some</td></tr>
 <tr><td><code>mode</code></td><td><code>'hosted' | 'srcdoc'</code></td><td><code>'srcdoc'</code></td><td>Como o webphone é carregado</td></tr>
 <tr><td><code>hostBase</code></td><td><code>string</code></td><td>CDN da versão</td><td>Só em <code>srcdoc</code>. Deve terminar em <code>/</code></td></tr>
 <tr><td><code>hostUrl</code></td><td><code>string</code></td><td>domínio oficial</td><td>Só em <code>hosted</code></td></tr>
-<tr><td><code>frame</code></td><td><code>'bar' | 'none'</code></td><td><code>'bar'</code></td><td><code>'none'</code> preserva 100% da UI do webphone</td></tr>
+<tr><td><code>crm</code></td><td><code>'auto' | string | object</code></td><td>—</td><td>Dentro de um CRM: põe os botões na conversa e o login rápido. Cada empresa precisa de uma primeira conexão, feita por um administrador, que cria a chave de API e ativa a integração</td></tr>
+<tr><td><code>frame</code></td><td><code>'none' | 'bar'</code></td><td><code>'none'</code></td><td><code>'none'</code> é igual à extensão; <code>'bar'</code> põe uma barra de título</td></tr>
 <tr><td><code>position</code></td><td><code>'bottom-right' | …</code></td><td><code>'bottom-right'</code></td><td>Canto em que a janela nasce</td></tr>
 <tr><td><code>open</code></td><td><code>boolean</code></td><td><code>false</code></td><td><code>false</code> começa recolhido na aba</td></tr>
 <tr><td><code>launcher</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Exibir a aba lateral</td></tr>

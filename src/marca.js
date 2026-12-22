@@ -19,8 +19,9 @@
 // de produção e não há caminho de API até os dados do componente (os links
 // moram em `data()`), então o DOM é o ponto de contato honesto.
 //
-// Trocar um link por outro exige mexer no atributo, e só nesse caso um
-// observador entra em cena — esconder é só CSS.
+// Os TEXTOS que citam o BCVOZ e os links fora do login são de outro mecanismo,
+// que age no que aparece na tela: src/marca-textos.js. Aqui se decide o que a
+// marca é; lá, onde ela entra.
 //
 // DOIS LOGOTIPOS, NÃO UM. Na barra de título cabem 16px de altura, onde um
 // logotipo por extenso vira um borrão; na tela de login há espaço para a marca
@@ -37,12 +38,15 @@
 // dado normalizado. Sem DOM e sem efeito colateral — é o que deixa a marca
 // testável em node (scripts/smoke-marca.mjs), sem browser.
 
-/** Cada link nosso, pelo domínio — é o que não muda entre builds do bundle. */
+/** Os três links do rodapé do login, pelo domínio — é o que não muda entre builds do bundle. */
 const LINKS = {
   signup: 'pabx.teambravotech.com',
   support: 'chat.whatsapp.com',
   portal: 'bravotech.teambravotech.com',
 }
+
+/** Todos os que o integrador pode trocar. Quem os acha na tela é src/marca-textos.js. */
+const CHAVES_DE_LINK = [...Object.keys(LINKS), 'sales', 'status', 'speedtest', 'help', 'terms']
 
 const ESQUEMA_OK = /^(https?:|mailto:|tel:)/i
 const LOGO_OK = /^(https?:|data:image\/)/i
@@ -66,6 +70,17 @@ function nomeDe(valor) {
   if (valor === false || valor === null) return ''
   const texto = String(valor).replace(/\s+/g, ' ').trim().slice(0, 40)
   return texto
+}
+
+/** As frases próprias do cliente: { 'texto original': 'texto dele' }. */
+function textosDe(valor) {
+  const textos = {}
+  if (!valor || typeof valor !== 'object') return textos
+  for (const [k, v] of Object.entries(valor)) {
+    if (k.trim() && typeof v === 'string') textos[k.trim()] = v
+    else console.warn('[BCVoz] branding.texts ignorou ' + JSON.stringify(k) + ' — use { "frase original": "frase nova" }.')
+  }
+  return textos
 }
 
 /**
@@ -373,26 +388,55 @@ export function normalizarMarca(marca) {
   const cabecalho = parDeLogos(marca, 'headerLogo', 'headerLogoLight')
   const cabecalhoAltura = alturaDe(marca.headerLogoHeight, 24)
 
-  const links = {}
-  // `links: false` é o atalho para "tire os três".
-  const pedido = marca.links === false
-    ? { signup: false, support: false, portal: false }
-    : (marca.links || {})
+  // O símbolo: o botão "Entrar" e os avisos na página do CRM.
+  const icone = url(marca.icon, 'icon', LOGO_OK)
 
-  for (const chave of Object.keys(LINKS)) {
+  const links = {}
+  // `links: false` é o atalho para "tire todos".
+  const pedido = marca.links === false ? {} : (marca.links || {})
+  // Quem deu um nome trocou de marca: link nosso que ele não informou sai, em
+  // vez de levar o cliente dele para o nosso suporte (0.10.0).
+  const tirar = marca.links === false || nome !== null
+  let pediuLinks = marca.links === false
+  for (const chave of CHAVES_DE_LINK) {
     const v = url(pedido[chave], `links.${chave}`, ESQUEMA_OK)
-    if (v !== null) links[chave] = v
+    if (v !== null) { links[chave] = v; pediuLinks = true }
+    else if (tirar) links[chave] = false
   }
 
   const cores = coresDe(marca)
+  const textos = textosDe(marca.texts)
+  if (marca.article !== undefined && marca.article !== 'o' && marca.article !== 'a') {
+    console.warn('[BCVoz] branding.article ignorado: ' + JSON.stringify(marca.article) + ' — use "o" ou "a".')
+  }
 
-  if (nome === null && logo === null && barra === null && cabecalho === null && !Object.keys(links).length &&
-      !Object.keys(cores).length && !barraAltura && !logoAltura && !cabecalhoAltura) return null
+  if (nome === null && logo === null && barra === null && cabecalho === null && icone === null &&
+      !Object.keys(links).length && !Object.keys(cores).length && !Object.keys(textos).length &&
+      !barraAltura && !logoAltura && !cabecalhoAltura) return null
 
   return {
-    nome, logo, logoClaro: typeof logoClaro === 'string' ? logoClaro : null, logoAltura,
-    barra: barra || null, barraAltura, cabecalho, cabecalhoAltura, links, cores,
+    nome, artigo: marca.article === 'a' ? 'a' : 'o', textos,
+    logo, logoClaro: typeof logoClaro === 'string' ? logoClaro : null, logoAltura,
+    barra: barra || null, barraAltura, cabecalho, cabecalhoAltura, icone, links, pediuLinks, cores,
   }
+}
+
+/**
+ * O que o motor dos textos precisa (src/marca-textos.js), ou null quando não há
+ * texto nem link a trocar — e aí nenhum observador é instalado.
+ */
+export function marcaNaTela(marca) {
+  if (!marca) return null
+  if (marca.nome === null && !Object.keys(marca.textos).length && !Object.keys(marca.links).length) return null
+  return { nome: marca.nome, artigo: marca.artigo, textos: marca.textos, links: marca.links }
+}
+
+/**
+ * O nome da chave de API que a conexão cria no CRM, ou null para o de fábrica
+ * ("BCVOZ"). Sem marca, "Webphone": uma chave sem nome ninguém saberia de quem é.
+ */
+export function nomeDaChave(marca) {
+  return marca && marca.nome !== null ? (marca.nome || 'Webphone') : null
 }
 
 /**
@@ -406,11 +450,14 @@ export function soNoSrcdoc(marca) {
   if (marca.nome !== null) campos.push('name')
   if (marca.logo !== null) campos.push('logo')
   if (marca.cabecalho !== null && marca.cabecalho !== undefined) campos.push('headerLogo')
-  if (Object.keys(marca.links).length) campos.push('links')
+  // Só os que o integrador escreveu: com `name`, os que faltaram saem sozinhos.
+  if (marca.pediuLinks) campos.push('links')
+  if (Object.keys(marca.textos).length) campos.push('texts')
   return campos
 }
 
 const LUGAR_LOGIN = '.login-screen'
+const LUGAR_CONTAS = '.bpc-logo'
 const LUGAR_CABECALHO = '.webphone-shell-main > header'
 
 /**
@@ -446,10 +493,10 @@ export function cabecalhoDe(marca) {
  * mexeria na tela de quem já usa. No cabeçalho, `headerLogoHeight` é a altura
  * de fato: os 17px do bundle são inline, e só um !important os troca.
  */
-function regrasDoLogo(lugar, imagem, { teto = null, fixa = null } = {}) {
+function regrasDoLogo(lugar, imagem, { teto = null, fixa = null, img = ' img.bcvoz-logo' } = {}) {
   const tamanho = (fixa ? 'height:' + fixa + 'px!important;max-height:' + fixa + 'px;' : '') +
     (teto && !fixa ? 'max-height:' + teto + 'px;' : '')
-  const sel = lugar + ' img.bcvoz-logo'
+  const sel = lugar + img
   if (imagem === false) return [sel + '{display:none!important}']
   if (imagem && typeof imagem === 'object') {
     // `content` troca a imagem no lugar, sem tocar no layout em volta. O
@@ -505,6 +552,14 @@ export function cssDaMarca(marca) {
       'letter-spacing:.01em;color:currentColor}')
   }
 
+  // A tela de escolher a conta (várias no mesmo aparelho) repete o logotipo do
+  // login, com as imagens dela.
+  regras.push(...regrasDoLogo(LUGAR_CONTAS, login, { teto: login ? altura : marca.logoAltura, img: ' img' }))
+  if (marca.nome && !marca.logo) {
+    regras.push(LUGAR_CONTAS + '::after{content:"' + cssSeguro(marca.nome) + '";' +
+      'font:700 17px/1.2 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.01em;color:currentColor}')
+  }
+
   // Cabeçalho: a logo pequena (headerLogo → titleLogo → a do login).
   const cab = cabecalhoDe(marca)
   regras.push(...regrasDoLogo(LUGAR_CABECALHO, cab, { fixa: marca.cabecalhoAltura || null }))
@@ -525,6 +580,14 @@ export function cssDaMarca(marca) {
     regras.push('.login-screen .footer span{display:none!important}')
     regras.push('.login-screen .footer > div:first-child{gap:12px}')
   }
+  // O menu flutuante do webphone só tem estes três: sem nenhum, some o botão.
+  if (['portal', 'support', 'sales'].every((k) => marca.links[k] === false)) {
+    regras.push('.fab-container{display:none!important}')
+  }
+  // "Li e aceito os termos de uso" sem endereço: a palavra fica, sem cara de link.
+  if (marca.links.terms === false) {
+    regras.push('a.bpo-termos:not([href]){color:inherit!important;text-decoration:none!important;cursor:text}')
+  }
   // Sem link nenhum sobra uma linha vazia com borda em cima.
   if (escondidos.length === Object.keys(LINKS).length) {
     regras.push('.login-screen .footer > div:first-child{display:none!important}')
@@ -534,16 +597,33 @@ export function cssDaMarca(marca) {
 }
 
 /**
- * Pares [domínio nosso, URL do integrador] para os links que foram trocados,
- * e não escondidos. Vazio quando ninguém trocou nada — e aí o srcdoc nem
- * instala o observador.
+ * O CSS da marca na PÁGINA DO CRM: o símbolo do botão "Entrar" e o dos avisos.
+ *
+ * O botão desenha um SVG em linha; o aviso, um <img>. Trocar por CSS não mexe
+ * no DOM que o núcleo da extensão remonta sozinho. Sem símbolo, os dois saem —
+ * e o traço que separa o nosso do logo do CRM sai junto.
  */
-export function trocasDeLink(marca) {
-  if (!marca) return []
-  return Object.keys(LINKS)
-    .filter((k) => typeof marca.links[k] === 'string')
-    .map((k) => [LINKS[k], marca.links[k]])
+export function cssDaMarcaNoCrm(marca) {
+  if (!marca) return ''
+  const cab = cabecalhoDe(marca)
+  const icone = marca.icone !== null ? marca.icone
+    : (cab && typeof cab === 'object' ? cab.escuro : cab)
+  if (icone === null) return ''
+  const svg = SELETOR_NO_CRM + ' svg.bp-lc-bcvoz'
+  const img = SELETOR_NO_CRM + ' img[src*="images/icons/logo-32.png"]'
+  if (icone === false) {
+    return svg + ',' + SELETOR_NO_CRM + ' .bp-lc-div,' + img + '{display:none!important}'
+  }
+  const arte = 'url("' + cssSeguro(icone) + '")'
+  return [
+    svg + '{background:' + arte + ' center/contain no-repeat!important}',
+    svg + '>*{display:none!important}',
+    img + '{content:' + arte + '!important;object-fit:contain}',
+  ].join('\n')
 }
+
+/** Tudo que o núcleo e os adaptadores põem na página do CRM tem id `_bp…`. */
+export const SELETOR_NO_CRM = '[id^="_bp"]'
 
 /**
  * O nome que substitui "BCVOZ" nos textos da interface, ou null para deixá-los

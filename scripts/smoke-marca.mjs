@@ -34,7 +34,7 @@ import vm from 'node:vm'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const {
-  normalizarMarca, cssDaMarca, trocasDeLink, nomeNosTextos,
+  normalizarMarca, cssDaMarca, marcaNaTela, nomeNosTextos,
   cssDaMarcaNaMoldura, tokensDaMarca, logoDaBarra, soNoSrcdoc,
   PALETAS, lerHex, contraste,
 } = await import('../src/marca.js')
@@ -174,16 +174,12 @@ console.log('\nmarca — URL torta vira aviso, não link quebrado:')
     logoDaBarra(calado(() => normalizarMarca({ titleLogo: 'javascript:alert(1)', name: 'Acme' }))) === null)
 }
 
-console.log('\nmarca — trocar o destino exige o atributo, esconder não:')
+console.log('\nmarca — o motor dos textos e links só entra quando há o que trocar:')
 {
-  const so_esconde = normalizarMarca({ logo: false, links: false })
-  check('esconder não pede observador', trocasDeLink(so_esconde).length === 0)
-
-  const troca = normalizarMarca({ links: { support: 'https://wa.me/5511999999999' } })
-  const pares = trocasDeLink(troca)
-  check('trocar gera o par domínio → destino',
-    pares.length === 1 && pares[0][0] === 'chat.whatsapp.com' &&
-    pares[0][1] === 'https://wa.me/5511999999999', JSON.stringify(pares))
+  check('só o logotipo não pede observador', marcaNaTela(normalizarMarca({ logo: false })) === null)
+  const troca = marcaNaTela(normalizarMarca({ links: { support: 'https://wa.me/5511999999999' } }))
+  check('um link trocado vai para o motor, e só ele',
+    troca && JSON.stringify(troca.links) === '{"support":"https://wa.me/5511999999999"}' && troca.nome === null, JSON.stringify(troca))
 }
 
 console.log('\nmarca — o srcdoc aplica antes do bundle:')
@@ -199,7 +195,7 @@ console.log('\nmarca — o srcdoc aplica antes do bundle:')
 
   const semMarca = buildSrcdoc({ version: '0', parentOrigin: 'https://x.com' })
   check('sem branding, o documento não carrega peso',
-    /"marcaCss":null/.test(semMarca) && /"marcaLinks":\[\]/.test(semMarca))
+    /"marcaCss":null/.test(semMarca) && /"marcaNaTela":null/.test(semMarca))
 
   // A moldura é do SDK e não viaja para dentro do iframe: o logotipo da barra
   // não tem o que fazer lá, e levá-lo seria peso e uma segunda fonte da
@@ -224,7 +220,11 @@ console.log('\nmarca — o srcdoc aplica antes do bundle:')
     vm.runInNewContext(script, {
       window: {
         addEventListener() {},
-        MutationObserver: class { constructor() { observou = true } observe() {} },
+        MutationObserver: class { constructor() {} observe() { observou = true } },
+        WeakMap, WeakSet, document: {
+          documentElement: { nodeType: 1, nodeName: 'HTML', getAttribute: () => null, hasAttribute: () => false },
+          createTreeWalker: () => ({ nextNode: () => null }),
+        },
       },
       document: {
         createElement: () => ({ textContent: '' }),
@@ -254,11 +254,6 @@ console.log('\nmarca — o nome alcança o título e os textos:')
     version: '0', parentOrigin: 'https://x.com', marca: normalizarMarca({ name: 'Acme' }),
   })
   check('o <title> do documento acompanha', /<title>Webphone Acme<\/title>/.test(html))
-  check('a tabela de mensagens é reescrita antes do bundle',
-    html.indexOf('__bpMessages') < html.indexOf('popup.js'))
-  check('e depois do messages.js, que é quem a cria',
-    html.indexOf('shim/messages.js') < html.indexOf('tabela[k].message'))
-
   const vazio = buildSrcdoc({
     version: '0', parentOrigin: 'https://x.com', marca: normalizarMarca({ name: '' }),
   })
@@ -266,32 +261,7 @@ console.log('\nmarca — o nome alcança o título e os textos:')
 
   const sem = buildSrcdoc({ version: '0', parentOrigin: 'https://x.com' })
   check('sem branding, o título segue BCVOZ', /<title>Webphone BCVOZ<\/title>/.test(sem))
-  check('e nenhuma mensagem é tocada', /var nome = null/.test(sem))
-
-  // A substituição roda de verdade, sobre a forma da tabela do _locales.
-  const rodarPatch = (htmlDoc) => {
-    const tabela = {
-      loginSubtitle: { message: 'Acesse seu webphone BCVOZ' },
-      loginPortal: { message: 'Portal BCVOZ' },
-      diag: { message: 'speedtest.bravophone.com' },
-    }
-    const trecho = htmlDoc.match(/<script>\s*\(function \(\) \{\s*\/\/ A marca tambem[\s\S]*?\}\)\(\);/)[0]
-      .replace('<script>', '')
-    vm.runInNewContext(trecho, { window: { __bpMessages: tabela } })
-    return tabela
-  }
-
-  const comNome = rodarPatch(html)
-  check('"Acesse seu webphone BCVOZ" vira o nome do cliente',
-    comNome.loginSubtitle.message === 'Acesse seu webphone Acme', comNome.loginSubtitle.message)
-  check('o domínio do speedtest fica intacto',
-    comNome.diag.message === 'speedtest.bravophone.com')
-
-  const semNome = rodarPatch(vazio)
-  check('com nome vazio, a palavra some sem deixar espaço',
-    semNome.loginSubtitle.message === 'Acesse seu webphone', semNome.loginSubtitle.message)
-  check('e "Portal BCVOZ" vira só "Portal"',
-    semNome.loginPortal.message === 'Portal', semNome.loginPortal.message)
+  // As frases são do motor (src/marca-textos.js): smoke-marca-textos.
 }
 
 console.log('\nmarca — o que só existe dentro do webphone avisa; o resto, não:')
@@ -792,7 +762,7 @@ console.log('\nsetBranding — trocar a marca com o webphone aberto:')
   check('o nome acessível do iframe acompanha', frame.attrs.title === 'Webphone Nova')
   check('a folha dentro do webphone foi trocada no lugar',
     folhaDentro.textContent.includes('.webphone-shell-main > header img.bcvoz-logo{content:url("https://x.com/cab.svg")'), folhaDentro.textContent)
-  check('o nome mudou: avisa que as frases só mudam recarregando', avisos.some((a) => /nome nas frases/.test(a)))
+  check('nada depende de recarregar: sem aviso', avisos.length === 0, avisos.join(' | '))
 
   api.setBranding({})
   check('marca vazia volta ao de fábrica: a folha da moldura fica vazia', folhas(api)[1].textContent === '')

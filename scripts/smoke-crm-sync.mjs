@@ -12,6 +12,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { caminhoDaExtensao } from './extensao.mjs'
+import { comNomeDaChave, PONTOS } from './nome-da-chave.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const EXT = caminhoDaExtensao(process.env.BCVOZ_EXTENSAO)
@@ -56,7 +57,7 @@ for (const a of ADAPTADORES) {
     comNucleo.map((c) => c.js.at(-1)).join(', '))
 }
 
-console.log(`\n▸ host/crm/<id>.js tem o código da extensão ${versaoExt}, byte a byte`)
+console.log(`\n▸ host/crm/<id>.js tem o código da extensão ${versaoExt}, byte a byte (menos o nome da chave de API)`)
 for (const a of ADAPTADORES) {
   const arq = join(ROOT, 'host', 'crm', a.id + '.js')
   if (!existsSync(arq)) { check(`${a.id}: gerado`, false); continue }
@@ -65,7 +66,7 @@ for (const a of ADAPTADORES) {
   let pos = 0, ok = true, onde = ''
   const partes = [...(a.main ? [[a.main, false]] : []), ...a.arquivos.map((f) => [f, true])]
   for (const [f, embrulhado] of partes) {
-    const corpo = ler(join(EXT, f))
+    const corpo = comNomeDaChave(f, ler(join(EXT, f)))
     const trecho = embrulhado ? ';(function (chrome) {\n' + corpo + '\n})(window.__bcvozChrome);' : corpo
     const i = g.indexOf(trecho, pos)
     if (i < 0) { ok = false; onde = f; break }

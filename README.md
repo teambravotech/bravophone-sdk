@@ -629,6 +629,10 @@ Daí vem o mesmo que a extensão faz:
 - o **"Entrar no BCVOZ"** flutuante e os cards **"Conectar"** dentro do webphone;
 - o carregando com a logo do CRM e o "Entrar com <CRM>" na tela de login.
 
+Cada empresa precisa de uma **primeira conexão**, feita uma vez por um
+administrador: é ela que cria a chave de API e ativa a integração. O passo a
+passo está em [Na revenda](#na-revenda-a-primeira-conexão-de-cada-cliente).
+
 **Desligar botões, por código** — no init ou a qualquer momento:
 
 ```js
@@ -650,7 +654,8 @@ aciona, e o menu de números abre embaixo do **seu** botão. `ligar()` rejeita
 sem conversa aberta, ou quando a empresa não tem número daquele tipo.
 
 **Como funciona.** A sincronização (`npm run sync`) monta `host/crm/<crm>.js`
-com os arquivos da extensão, byte a byte, na ordem do manifest dela; o SDK
+com os arquivos da extensão, na ordem do manifest dela e byte a byte (menos o
+nome da chave de API, que segue a marca — ver [White-label](#white-label-tirar-a-marca-bcvoz-da-tela)); o SDK
 carrega o do CRM da página. O que eles pediriam ao Chrome, o SDK responde
 (`src/crm/pagina.js`): o armazenamento é o mesmo `localStorage` do webphone, então
 a sessão do login rápido chega a ele como na extensão; "ligar" e "lista de
@@ -742,7 +747,7 @@ arraste continuam desligados, como sempre estiveram no host standalone.
 | `token` | `string` | — | Token de sessão emitido pelo seu backend |
 | `email` | `string` | — | Sem sessão: a tela de login do webphone sobe com este e-mail — ver acima |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da negociação de mídia — ver abaixo |
-| `branding` | `object` | — | A sua marca no lugar da nossa: logotipos, nome, links e cor — ver abaixo |
+| `branding` | `object` | — | A sua marca no lugar da nossa: nome, textos, logotipos, símbolo, links e cor — ver abaixo |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | Como o webphone é carregado — ver abaixo |
 | `hostUrl` | `string` | `https://webphone.bravophone.com/` | Origem do webphone (só no modo `hosted`) |
 | `position` | `string` | `'bottom-right'` | Canto inicial |
@@ -946,68 +951,107 @@ avisá-la.
 
 ### White-label: tirar a marca BCVOZ da tela
 
-Quem revende o webphone dentro do próprio produto não quer o logotipo de outra
-empresa na tela de login — nem um "Suporte" que manda o cliente dele para um
-grupo de WhatsApp que não é o dele. `branding` resolve os dois:
+Quem revende o webphone dentro do próprio produto não quer o nome de outra
+empresa na tela, nem um "Suporte" que leva o cliente dele para outro lugar.
+`branding` troca **tudo que cita o BCVOZ**, no webphone e no que o SDK põe na
+página do CRM:
 
 ```js
 BCVoz.init({
+  crm: 'auto',
   branding: {
-    name: 'Acme Telecom',  // escrito no lugar do logotipo
-    links: false,          // tira "Criar conta", "Suporte" e "Portal BCVOZ"
-  },
-})
-```
-
-**`name` é o atalho que cobre a marca inteira.** Ele entra no lugar do
-logotipo, vira o título da barra da janela e substitui a palavra "BCVOZ" nas
-frases da interface — "Acesse seu webphone BCVOZ", logo abaixo do logotipo,
-vira "Acesse seu webphone Acme Telecom". Trocar a imagem e deixar a frase
-seria meio caminho.
-
-**`name: ''` quer dizer nada**, e nada é o que aparece: espaço do logotipo
-vazio, barra sem título (nem elemento vazio ocupando o flex) e a palavra fora
-dos textos — "Acesse seu webphone", e só. Não passar a chave deixa tudo como
-está.
-
-```js
-BCVoz.init({ branding: { name: '', links: false } })   // tela sem marca nenhuma
-```
-
-Uma imagem no lugar do nome:
-
-```js
-BCVoz.init({
-  branding: {
-    logo: false,          // ou 'https://cliente.com/marca.svg'
-    links: false,
-  },
-})
-```
-
-`logo` tem precedência sobre `name` no espaço da imagem — o nome continua
-valendo no título e nos textos. E `title`, se você passar, tem precedência na
-barra da janela.
-
-Por item, `false` tira e uma URL troca o destino:
-
-```js
-BCVoz.init({
-  branding: {
-    logo: 'data:image/svg+xml;base64,…',
+    name: 'Acme Voz',
+    article: 'a',                                   // "Entrar na Acme Voz"; o padrão é 'o'
+    logo: 'https://cdn.acme.com/logotipo.svg',      // tela de login
+    headerLogo: 'https://cdn.acme.com/simbolo.svg', // cabeçalho, depois do login
+    icon: 'https://cdn.acme.com/simbolo.svg',       // botão "Entrar" e avisos no CRM
+    palette: 'teal',
     links: {
-      signup: false,                            // "Criar conta"
-      support: 'https://wa.me/5511999999999',   // seu canal de suporte
-      portal: false,                            // "Portal BCVOZ"
+      support: 'https://wa.me/5511999999999',
+      terms: 'https://acme.com/termos',
     },
   },
 })
 ```
 
-`logo` aceita `https:` ou `data:image/…` e é limitado a 44px de altura (ou a
-`logoHeight`); os links aceitam `https:`, `mailto:` e `tel:`. URL fora disso é
-ignorada com aviso no console — vale como cerca contra erro de digitação, não
-como segurança: a página é sua.
+**Só o `name` já cobre os textos**: login, cartões, avisos, dicas dos botões,
+título da janela e as mensagens que chegam do servidor. A chave de API que a
+primeira conexão cria no CRM também leva esse nome.
+
+**`name: ''` é sem marca nenhuma**: some onde ela é só um nome, e vira
+"webphone" no meio da frase ("Entrar no webphone"). A chave de API se chama
+"Webphone". Não passar `name` deixa tudo como está.
+
+| chave | o que faz |
+|---|---|
+| `name` | o nome da marca (uma linha, até 40 caracteres) |
+| `article` | `'o'` (padrão) ou `'a'`: "no Acme" / "na Acme Voz" |
+| `icon` | o símbolo no botão "Entrar" e nos avisos do CRM. Sem ele, vale o logo do cabeçalho (`headerLogo`, `titleLogo` ou `logo`); sem nenhum, o espaço some |
+| `texts` | uma frase específica: `{ 'Entrar no BCVOZ': 'Ligar pela Acme' }`. A chave é a frase inteira, com "BCVOZ" ou já com o seu nome |
+| `links` | para onde levam os links (abaixo) |
+
+#### Os links
+
+| chave | onde aparece |
+|---|---|
+| `signup` | "Criar conta", no login e nos avisos do CRM |
+| `support` | "Suporte", no login, no menu e nas mensagens de erro |
+| `portal` | o portal, no login, no histórico e no menu |
+| `sales` | "Falar com vendas", no menu |
+| `speedtest` | teste de velocidade, no aviso de internet lenta |
+| `terms` | "termos de uso", no aceite da primeira conexão |
+| `status`, `help` | página de status e ajuda (esta versão do webphone ainda não mostra) |
+
+Uma URL troca o destino e `false` tira. **Com `name`, o link que você não
+informar some**, em vez de levar o seu cliente para nós; `links: false` tira
+todos. Só os termos ficam na frase, sem o link: informe `links.terms`, para a
+pessoa poder ler o que aceita. Aceitam `https:`, `mailto:` e `tel:`; fora disso,
+o link é ignorado com aviso no console.
+
+> **Mudou na 0.10.0.** Antes, com `name` e sem `links`, os links do login
+> continuavam sendo os nossos.
+
+#### Na revenda: a primeira conexão de cada cliente
+
+Com o SDK no CRM (`crm: 'auto'`) e a sua marca no `branding`, falta **um passo
+por empresa cliente, uma vez só**: a primeira conexão. É ela que cria a chave de
+API no CRM do cliente e **ativa a integração**. Antes dela não há login rápido,
+nem registro das ligações na conversa.
+
+1. **Configure o `branding.name` antes.** A chave nasce com esse nome, e trocar
+   a marca depois não renomeia a chave que já existe.
+2. Entre no **CRM do cliente** com um usuário **administrador** de lá (na Leona,
+   o dono ou um administrador).
+3. Abra o webphone e entre com **e-mail e senha** de um usuário com perfil
+   **Cliente** ou **Administrador** da empresa **desse cliente**. O login rápido
+   ainda não funciona aqui, e a conta da revenda não serve: o cartão não aparece.
+4. No cartão **"Conectar"**, aceite os termos e clique em **Conectar**. O SDK
+   cria a chave, entrega ao servidor e a integração fica ativa. Ninguém copia
+   nem cola chave.
+5. Pronto: o cartão some para a empresa inteira, e os atendentes que têm ramal
+   passam a entrar pelo login rápido.
+
+| CRM | O que a primeira conexão faz |
+|---|---|
+| Juríchat, BravoChat, Fluxo Jurídico | cria a chave de API com o seu nome |
+| Z-PRO (e as marcas dela) | cria uma "API / Serviço externo" com o seu nome; precisa de um WhatsApp conectado |
+| DataCrazy | cria a chave de API; a DataCrazy manda um **código por e-mail**, que a pessoa digita na hora |
+| Leona | não tem chave: só confere o administrador e ativa |
+
+O cartão não apareceu? Ou a empresa já está ligada, ou um dos dois usuários (o
+do CRM ou o do webphone) não é administrador.
+
+#### O que o SDK não alcança
+
+- Os endereços na aba Rede e no código da página (`pabx.teambravotech.com`,
+  `@bcvoz/webphone`, `window.BCVoz`) e as mensagens do console.
+- Os e-mails do servidor (convite, senha) e as páginas que um link abrir.
+- Em `mode: 'hosted'`, tudo de dentro do webphone: só valem as cores e o
+  `titleLogo`.
+- **CSP do CRM:** as imagens da sua marca carregam na página dele. Se o
+  `img-src` não liberar o seu domínio, use `data:image/…`.
+- Dentro do webphone, um contato que tenha "BCVOZ" no nome aparece com o seu
+  nome. Na página do CRM isso não acontece: lá só os elementos do SDK mudam.
 
 #### Três lugares para a logo: o login, o cabeçalho e a barra
 
@@ -1041,12 +1085,9 @@ BCVoz.setBranding({ headerLogo: 'https://cdn.acme.com/simbolo-natal.svg', palett
 ```
 
 O mesmo objeto do `branding`, e ele **substitui** a marca inteira: o que não
-vier volta ao de fábrica. Logotipos, cores, o nome no lugar do logotipo e os
-links escondidos mudam na hora, sem recarregar — uma ligação em curso não cai.
-Duas coisas só mudam recarregando, e o SDK avisa no console: o nome **dentro
-das frases** ("Acesse seu webphone…", que o webphone traduz ao subir) e a
-**troca de destino** de um link (esconder vale na hora). No `mode: 'hosted'`
-só a moldura (cores e `titleLogo`) muda, como no init.
+vier volta ao de fábrica. Logotipos, cores, textos, símbolo e links mudam na
+hora, no webphone e na página do CRM, sem recarregar — uma ligação em curso não
+cai. No `mode: 'hosted'` só a moldura (cores e `titleLogo`) muda, como no init.
 
 #### Dois logotipos: o da tela e o da barra
 
@@ -1105,15 +1146,16 @@ O que a paleta **não** pinta: o interior do webphone, que tem tema próprio
 auditado nos dois modos, e o botão verde de atender — verde ali quer dizer
 "atender", não "marca".
 
-Como funciona, e o que isso implica: esconder é CSS no documento do `srcdoc`,
-aplicado **antes** de o bundle avaliar, então o logotipo não chega a piscar.
-Os seletores são os que não mudam entre builds — a classe `bcvoz-logo` e o
-domínio de cada link —, e há teste que falha se a extensão mexer neles. Trocar
-o destino de um link exige mexer no atributo, e só nesse caso um observador
-entra em cena. **`name`, `logo` e `links` só valem em `mode: 'srcdoc'`** (o
-padrão): no hospedado o documento é de outra origem e o SDK não alcança o CSS
-dele. As cores e o `titleLogo` são da moldura, que é do SDK nos dois modos, e
-continuam valendo.
+**Como funciona.** Os logotipos são CSS no documento do `srcdoc`, aplicado
+**antes** de o bundle avaliar, então o nosso não chega a piscar. Os textos e os
+links são trocados na tela, no momento em que nascem (`src/marca-textos.js`):
+um observador guarda o original de cada um, e é por isso que o `setBranding()`
+troca e desfaz sem recarregar. Na página do CRM ele só olha os elementos do SDK
+(`id="_bp…"`); campo de digitação nunca é tocado. `smoke-marca-textos` passa
+**toda frase da extensão que cita o BCVOZ** pela troca e reprova se sobrar uma.
+
+O nome da chave de API é o único ponto em que `host/crm/` difere da extensão:
+`scripts/nome-da-chave.mjs` lista as linhas, e o sync para se alguma mudar.
 
 ### Chamada muda: quando o navegador não gera candidato ICE
 

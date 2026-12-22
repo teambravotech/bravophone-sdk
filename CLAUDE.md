@@ -18,7 +18,8 @@ Mexer no comportamento do softphone → mexer na extensão, buildar lá, e rodar
 `npm run sync` aqui.
 
 O mesmo vale para os CRMs (0.10.0): `host/crm/<crm>.js` é o núcleo e o
-adaptador **da extensão**, montados pelo sync a partir de `src/crm/adaptadores.js`.
+adaptador **da extensão**, montados pelo sync a partir de `src/crm/adaptadores.js`,
+byte a byte menos o nome da chave de API (`scripts/nome-da-chave.mjs`).
 Conserto de botão, de login rápido ou de "onde fica o token" é na extensão. O
 que é daqui é o `chrome` da página (`src/crm/pagina.js`) e a fiação no widget. Editar `host/` à mão é trabalho que o próximo `sync` apaga
 sem avisar.

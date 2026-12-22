@@ -15,9 +15,17 @@
 // funciona sem `allow=`, `localStorage` funciona, `document.baseURI` resolve
 // para a página pai e `@font-face` com URL absoluta do CDN carrega.
 
-import { cssDaMarca, trocasDeLink, nomeNosTextos } from './marca.js'
+import { cssDaMarca, marcaNaTela, nomeNosTextos } from './marca.js'
+import { motorDaMarca } from './marca-textos.js'
 
 const CDN = 'https://cdn.jsdelivr.net/npm'
+
+/** Texto que pode ir num <script> do srcdoc: ASCII puro e sem fechar a tag. */
+const paraScript = (t) => t
+  .replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+  .replace(/<\//g, '<\\/')
+  .replace(/<!--/g, '<\\!--')
+const MOTOR = paraScript(motorDaMarca.toString())
 
 /** Base dos assets do host, travada na versão do próprio pacote. */
 export function hostBase(version, pkg = '@bcvoz/webphone') {
@@ -60,8 +68,7 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // encoding em nenhum ponto do caminho.
   const cfg = JSON.stringify({ parentOrigin, session: semRamal, version, base: b,
     email: emailDeLogin, iceServers: iceServers || null,
-    marcaCss: cssDaMarca(marca) || null, marcaLinks: trocasDeLink(marca),
-    marcaNome: nomeNosTextos(marca) })
+    marcaCss: cssDaMarca(marca) || null, marcaNaTela: marcaNaTela(marca) })
     .replace(/[-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
     .replace(/</g, '\\u003c')
 
@@ -116,30 +123,12 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
     } catch (e) {}
   }
 
-  // Trocar o destino de um link exige o atributo; esconder nao. Por isso o
-  // observador so existe quando alguem pediu troca, e sai de cena assim que
-  // a tela de login some.
-  if (cfg.marcaLinks && cfg.marcaLinks.length) aplicarTrocasDeLink(cfg.marcaLinks);
-
-  function aplicarTrocasDeLink(trocas) {
-    var pendente = null;
-    function aplicar() {
-      pendente = null;
-      for (var i = 0; i < trocas.length; i++) {
-        var alvos = document.querySelectorAll('a[href*="' + trocas[i][0] + '"]');
-        for (var j = 0; j < alvos.length; j++) alvos[j].setAttribute('href', trocas[i][1]);
-      }
-    }
-    function agendar() {
-      // O Vue mexe no DOM a cada tecla digitada; sem juntar as mudancas, cada
-      // uma viraria uma varredura de seletor.
-      if (pendente === null) pendente = setTimeout(aplicar, 150);
-    }
-    aplicar();
-    if (window.MutationObserver) {
-      new window.MutationObserver(agendar).observe(document.documentElement,
-        { childList: true, subtree: true });
-    }
+  // Os textos que citam o BCVOZ e os links nossos: o motor da marca, o mesmo
+  // da pagina do CRM (src/marca-textos.js), instalado antes do bundle para a
+  // frase nunca aparecer com o nome de fabrica.
+  if (cfg.marcaNaTela && window.MutationObserver) {
+    window.__bcvozMarca = (${MOTOR})(window);
+    window.__bcvozMarca.trocar(cfg.marcaNaTela);
   }
   // Grava a sessão onde o bundle procura, ANTES dele avaliar, para já subir
   // autenticado em vez de piscar a tela de login.
@@ -256,24 +245,6 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <\/script>
 <script src="${b}js/bravophone-tema.js"><\/script>
 <script src="${b}shim/messages.js"><\/script>
-<script>
-(function () {
-  // A marca tambem mora nos textos: "Acesse seu webphone BCVOZ" fica logo
-  // abaixo do logotipo, e "Portal BCVOZ" no rodape. Trocar a imagem e deixar
-  // as frases seria meio caminho. O shim le daqui (chrome.i18n.getMessage),
-  // entao reescrever a tabela ANTES do bundle resolve tudo de uma vez.
-  var nome = ${JSON.stringify(nomeNosTextos(marca))};
-  if (nome === null || !window.__bpMessages) return;
-  var tabela = window.__bpMessages;
-  for (var k in tabela) {
-    var m = tabela[k] && tabela[k].message;
-    // Dominios como speedtest.bravophone.com ficam de fora de proposito: sao
-    // endereco, nao marca na tela.
-    if (typeof m !== 'string' || m.indexOf('BCV') < 0) continue;
-    tabela[k].message = m.replace(/BCVOZ|BCVoz/g, nome).replace(/[ ]{2,}/g, ' ').trim();
-  }
-})();
-<\/script>
 <script src="${b}shim/chrome-shim.js"><\/script>
 <script src="${b}js/libwebphone.js"><\/script>
 <script src="${b}js/bravophone-destino.js"><\/script>

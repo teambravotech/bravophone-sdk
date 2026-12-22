@@ -204,12 +204,12 @@ O UMD expõe `window.BCVoz`. **Não** use `BCVoz.default`.
 | `token` | `string` | — | Atalho para `{ vxToken }`; insuficiente sozinho |
 | `email` | `string` | — | **Só sem sessão**: a tela de login do webphone sobe preenchida. Só em `srcdoc` |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da mídia; sem eles o webphone usa só os candidatos do navegador |
-| `branding` | `object` | — | Tira a marca BCVOZ e poe a sua: `{ name, logo, titleLogo, palette, links }`. `name` escreve o nome do cliente no lugar do logotipo, no titulo e nos textos; `name: ''` nao renderiza nada. `logo` (+ `logoLight`, `logoHeight`) e o logotipo da tela de login; `titleLogo` (+ `titleLogoLight`, `titleLogoHeight`) e o da barra da janela, lido a 16px, e nao herda de `logo`. `palette` (ver `BCVoz.palettes`) ou `color`/`surface` em hex pintam a moldura. `links: false\|{ signup, support, portal }`. `name`, `logo` e `links` só em `srcdoc` |
+| `branding` | `object` | — | White-label completo (webphone e CRM). `name` troca "BCVOZ" em todos os textos, no título e no nome da chave de API criada no CRM (`name: ''` = sem marca); `article: 'o'\|'a'`; `texts: { 'frase original': 'sua frase' }`; `logo: false\|url` é o da tela de login (+ `logoLight`, `logoHeight`); `headerLogo` o do cabeçalho; `titleLogo` o da barra (`frame: 'bar'`); `icon` o símbolo no CRM; `palette` (ver `BCVoz.palettes`) ou `color`/`colorHover`/`surface`/`surfaceLight` em hex; `links: false\|{ signup, support, portal, sales, speedtest, status, help, terms }`: URL troca, `false` tira e, **com `name`, o que não for informado some**. Só cor e `titleLogo` valem em `hosted` |
 | `apiBase` | `string` | `https://pabx.teambravotech.com` | Acompanha o ramal do usuário |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` **exige** `hostUrl` |
 | `hostUrl` | `string` | — | Só em `hosted`; sem default, de propósito |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`; deve terminar em `/` |
-| `frame` | `'bar' \| 'none'` | `'bar'` | `'none'` = sem barra, UI ocupa 100% |
+| `frame` | `'none' \| 'bar'` | `'none'` | Sem barra, igual à extensão; `'bar'` põe a barra de título |
 | `position` | `'bottom-right' \| 'bottom-left' \| 'top-right' \| 'top-left'` | `'bottom-right'` | Canto inicial |
 | `open` | `boolean` | `false` | `false` = começa recolhido na aba lateral |
 | `launcher` | `boolean` | `true` | Aba lateral de abertura |
