@@ -306,9 +306,9 @@ export interface BCVozOptions {
    */
   hostBase?: string
   /**
-   * Base da API (ex.: `https://pabx.teambravotech.com`). Com ela, o SDK
+   * Base da API. Padrão: `https://pabx.teambravotech.com`. Por ela o SDK
    * acompanha o ramal do usuário: se um for atribuído ou trocado no painel,
-   * o webphone reage sem novo login. Sem ela, o estado é o do momento do
+   * o webphone reage sem novo login. Com `''`, o estado é o do momento do
    * login e só muda com outro login.
    */
   apiBase?: string
@@ -493,6 +493,7 @@ export interface Geometry {
 
 export interface BCVozEvents {
   ready: { version: string }
+  /** Hoje só `ready` e `error` chegam. Para acompanhar a ligação, use `call:*`. */
   state: { state: 'connecting' | 'ready' | 'ringing' | 'incall' | 'error' }
   /** Ligação chegando. A janela já abriu sozinha, e se restaurou se estava
    *  minimizada; em `call:ended` ela volta a ser o que era. Até a 0.9.0 nenhum
@@ -598,7 +599,8 @@ export interface BCVozAPI {
   call(number: string, meta?: Record<string, unknown>): Promise<{ ok: true }>
   hangup(): Promise<{ ok: true }>
   answer(): Promise<{ ok: true }>
-  /** Alterna o mudo. O bundle só expõe toggle — não aceita estado alvo. */
+  /** Alterna o mudo. O bundle só expõe toggle — não aceita estado alvo. Vale
+   *  desde que a ligação começa a chamar; numa recebida, só depois de atender. */
   mute(): Promise<{ ok: true }>
   /** Alterna a espera. Também é toggle, não set. */
   hold(): Promise<{ ok: true }>
@@ -619,7 +621,9 @@ export interface BCVozAPI {
   getRoutes(): Promise<{ routes: BCVozRoute[]; selected: BCVozRoute | null; prefix: string }>
   /** Troca a provedora pela qual as próximas ligações saem. */
   setRoute(id: string): Promise<{ ok: true; selected: BCVozRoute | null; prefix: string }>
+  /** Entra ou troca de pessoa na hora, mesmo com o webphone na tela de login. */
   setAuth(session: BCVozSession | string): Promise<{ ok: true }>
+  /** Apaga a sessão. A tela aberta não volta sozinha ao login: use `destroy()`. */
   logout(): Promise<{ ok: true }>
   /**
    * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do

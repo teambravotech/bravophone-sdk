@@ -665,8 +665,9 @@
       // O botão de atender só existe enquanto a chamada está entrando.
       return clicarBotao(porTitulo('webphoneCallAnswer', 'atender'), 'atender')
     },
-    // mute/hold do bundle são TOGGLE: não aceitam estado alvo. E os dois ficam
-    // desabilitados fora de "connected" — o clique devolve isso como erro.
+    // mute/hold do bundle são TOGGLE: não aceitam estado alvo. A espera só vale
+    // em "connected"; o mudo também em "dialing". Fora disso o botão está
+    // desabilitado e o clique devolve isso como erro.
     mute: function () {
       return clicarBotao(porAcao(['callActionMute', 'callActionMuted']), 'silenciar')
     },

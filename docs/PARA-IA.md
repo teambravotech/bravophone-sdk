@@ -50,7 +50,7 @@ explicitamente para travar a versão — integração de terceiros, política de
 build, ou SRI. Nesse caso:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.7.1/dist/bcvoz.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.10.0/dist/bcvoz.umd.js"></script>
 ```
 
 Nunca sugira `/npm/@bcvoz/webphone` sem versão: é o pior dos dois mundos —
@@ -74,7 +74,8 @@ O UMD expõe `window.BCVoz`. **Não** use `BCVoz.default`.
    uma, o webphone carrega e fica na tela de login.
    Nunca escreva a sessão literal no HTML — injete no template, por usuário.
 3. **`mute()` e `hold()` não aceitam argumento.** São *toggle*. `mute(true)`
-   não faz o que parece: o argumento é ignorado.
+   não faz o que parece: o argumento é ignorado. O mudo vale desde que a
+   ligação começa a chamar; numa recebida, só depois de atender.
 4. **`call()` devolve Promise e pode rejeitar** (número inválido, webphone
    ainda carregando). Sempre encadeie `.catch()` — sem ele, o clique do usuário
    falha em silêncio.
@@ -101,6 +102,12 @@ Chame uma vez, com o `<body>` já existindo. Devolve a instância.
 | `email` | `string` | — | **Só sem sessão.** A tela de login do webphone sobe com este e-mail preenchido; a pessoa digita só a senha. Só em `srcdoc` |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da mídia. Sem isto, o webphone usa só os candidatos do navegador — e fica mudo se ele não gerar nenhum |
 | `branding` | `BCVozBranding` | — | White-label completo (webphone e CRM). `name` troca "BCVOZ" em todos os textos, no título e no nome da chave de API criada no CRM (`name: ''` = sem marca); `article: 'o'\|'a'`; `texts: { 'frase original': 'sua frase' }`; `logo: false\|url` é o da tela de login (+ `logoLight`, `logoHeight`); `headerLogo` o do cabeçalho; `titleLogo` o da barra (`frame: 'bar'`); `icon` o símbolo no CRM; `palette` (ver `BCVoz.palettes`) ou `color`/`colorHover`/`surface`/`surfaceLight` em hex; `links: false\|{ signup, support, portal, sales, speedtest, status, help, terms }`: URL troca, `false` tira e, **com `name`, o que não for informado some**. Só cor e `titleLogo` valem em `hosted` |
+| `apiBase` | `string` | `https://pabx.teambravotech.com` | Acompanha o ramal: mudou no painel, o webphone reage sem novo login |
+| `refreshSession` | `() => Promise<{ vxToken, expiresIn }>` | — | Busca sessão nova no backend do integrador, antes de o token vencer e no 401. **Sem ela, o login cai quando o `expiresIn` acaba** |
+| `refreshMargin` | `number` | 20% do prazo, máx. 300 | Segundos antes do vencimento para renovar |
+| `refreshRetry` | `number` | `30` | Segundos entre tentativas quando a renovação falha. Mínimo 5 |
+| `crm` | `'auto' \| string \| object` | — | Só dentro de um dos seis CRMs: botões na conversa e login rápido. Em outro sistema, não passe |
+| `quickLogin` | `boolean` | `true` | `false` desliga o login rápido do CRM: a pessoa entra só com e-mail e senha |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` exige `hostUrl` e um host publicado |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`. Deve terminar em `/` |
 | `hostUrl` | `string` | domínio oficial | Só em `hosted` |
@@ -111,6 +118,8 @@ Chame uma vez, com o `<body>` já existindo. Devolve a instância.
 | `launcherSide` | `'right' \| 'left'` | `'right'` | Borda em que a aba cola |
 | `launcherIcon` | `'phone-waves' \| 'waveform' \| 'headset' \| 'chat-phone'` | `'phone-waves'` | |
 | `dockTop` | `'max' \| 'top-half'` | `'max'` | O que arrastar até o topo faz |
+| `resizable` | `boolean` | `false` | Travado em 380×640; `true` libera as alças e o encaixe |
+| `recents` | `boolean` | `true` | Botão que abre os Recentes ao lado do discador. Somem durante a ligação |
 | `title` | `string` | `'BCVOZ'` | Só com `frame: 'bar'` |
 | `device` | `{ hostname?: string, user?: string }` | — | Identifica a máquina no REGISTER (`X-Bravo-Device-Hostname/-User`). Só o que a página souber; `user` expõe o usuário ao administrador da conta |
 
@@ -195,14 +204,14 @@ Todos os de telefonia devolvem `Promise`.
 | `call(number, meta?)` | `Promise<{ok, phone}>` | Número em formato livre |
 | `answer()` | `Promise<{ok}>` | Atende a chamada entrante |
 | `hangup()` | `Promise<{ok}>` | Encerra a chamada atual |
-| `mute()` | `Promise<{ok}>` | **Toggle**, sem argumento |
+| `mute()` | `Promise<{ok}>` | **Toggle**, sem argumento. Vale desde que a ligação começa a chamar (0.10.0); numa recebida, só depois de atender |
 | `hold()` | `Promise<{ok}>` | **Toggle**, sem argumento |
 | `sendDTMF(tone)` | `Promise<{ok}>` | Um caractere: `'0'`–`'9'`, `'*'`, `'#'` |
 | `transfer(to)` | `Promise<{ok}>` | Ramal ou número de destino |
 | `getStatus()` | `Promise<PhoneStatus>` | Ver formato abaixo |
-| `setAuth(token)` | `Promise<{ok}>` | Troca a sessão sem recarregar |
+| `setAuth(sessao)` | `Promise<{ok}>` | Entra ou troca de pessoa na hora, sem recarregar, mesmo da tela de login. Passe a sessão inteira |
 | `setDevice({ hostname, user })` | `Promise<{ok}>` | Informa hostname/usuário para o REGISTER; se já registrado, reenvia |
-| `logout()` | `Promise<{ok}>` | Encerra a sessão |
+| `logout()` | `Promise<{ok}>` | Apaga a sessão. A tela aberta não volta sozinha ao login: para tirar o webphone da página, chame também `destroy()` |
 
 `meta` de `call()` — todos opcionais, alimentam o card da chamada e os
 relatórios: `{ name, crm, photo, gateway, dealId, url }`.
@@ -242,7 +251,11 @@ BCVoz.off(evt, fn)   // equivalente
 | Evento | Payload | Quando |
 |---|---|---|
 | `ready` | `{ version }` | A ponte conectou; o webphone pode receber comandos |
-| `state` | `{ state }` | `'connecting'`, `'ready'`, `'error'` |
+| `state` | `{ state }` | `'ready'` ao conectar, `'error'` quando a sessão cai. Para a ligação, use `call:*` |
+| `extension` | `{ hasExtension, reason, message }` | O ramal mudou de estado: `ok`, `no_extension_assigned`, `extension_invalid`, `relogin_required`, `credentials_not_available`. **Explica o webphone que não registra** |
+| `session:renewed` | `{ expiresIn }` | O `refreshSession` trouxe sessão nova, já aplicada |
+| `session:expiring` | `{ expiresAt }` | Vai vencer e não há `refreshSession`: chame `setAuth()` |
+| `session:expired` | `{ reason, origin }` | Venceu sem renovar; a pessoa volta à tela de login |
 | `call:dialing` | `CallInfo` | Chamada de saída iniciada |
 | `call:incoming` | `CallInfo` | Chamada entrante — a janela se abre sozinha |
 | `call:answered` | `CallInfo` | Chamada atendida (entrante ou saída) |
@@ -251,6 +264,10 @@ BCVoz.off(evt, fn)   // equivalente
 | `open` / `close` | — | Janela exibida ou recolhida |
 | `reveal` | — | `reveal()` foi chamado |
 | `error` | `{ message }` | Falha na ponte ou no carregamento |
+| `recents` | `{ open }` | O painel de Recentes abriu ou fechou |
+| `crm:pronto` | `{ tipo, extensao }` | Os botões do CRM carregaram |
+| `crm:status` | `{ tipo, status }` | Resultado do login rápido; `logado` traz `ramal` e `clienteId` |
+| `crm:ligar` | `{ tipo, telefone, rota }` | Alguém ligou por um botão do CRM |
 | `media:blocked` | `{ reason, message }` | A coleta de ICE terminou sem candidato: a chamada conecta e fica **muda dos dois lados**. Quase sempre extensão de VPN ou política do navegador |
 
 `CallInfo`: `{ id, number, direction }` — `direction` é `'inbound'` ou

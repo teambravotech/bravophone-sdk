@@ -34,7 +34,7 @@ Detalhes em [Manter o cliente sempre atualizado](#manter-o-cliente-sempre-atuali
 Para travar numa versão (integração de terceiros, ou build com SRI):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.7.1/dist/bcvoz.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.10.0/dist/bcvoz.umd.js"></script>
 <script>BCVoz.init({ token: TOKEN_DO_USUARIO })</script>
 ```
 
@@ -151,8 +151,8 @@ Quatro caminhos, em ordem de recomendação:
 1. **Token do integrador (recomendado).** O backend do cliente emite um token de sessão
    e passa em `BCVoz.init({ token })`. O SDK entrega ao iframe pela ponte e o
    `guest-bridge` grava onde o bundle já procura (`vxToken`). Sem tela de login, sem
-   depender de cookie de terceiros, e é o modelo que Intercom/Twilio usam. Combina bem
-   com o fato de que [o `vxToken` é eterno](#) — só logout explícito o encerra.
+   depender de cookie de terceiros, e é o modelo que Intercom/Twilio usam. O
+   token vence: passe `refreshSession` (ver [Sessão](#a-sessão-que-o-webphone-espera)).
 2. **Login em popup window.** `window.open` para a origem do webphone (contexto
    *first-party*, sem partição), token volta por `postMessage`. Bom se não houver
    backend do lado do cliente.
@@ -422,8 +422,8 @@ node scripts/purge-cdn.mjs                                # o que o postpublish 
 ```
 
 Disponível em `cdn.jsdelivr.net/npm/@bcvoz/webphone` e `unpkg.com` logo após.
-Recomende aos integradores a versão travada — `@bcvoz/webphone@0.9` — para que
-um major não quebre a página deles.
+Recomende aos integradores a versão exata — `@bcvoz/webphone@0.10.0` —, não a
+faixa (`@0.10`), que fica até sete dias no cache do navegador.
 
 > **Pendente — descontinuar o pacote antigo.** O `@bravophone/webphone` ainda
 > não foi marcado como descontinuado. Rode isto **só depois** que
@@ -526,7 +526,7 @@ SDK uma função que busca uma sessão nova no seu backend (o mesmo lugar de ond
 veio a do `init`):
 
 ```js
-Bravophone.init({
+BCVoz.init({
   session,
   refreshSession: () => fetch('/me/webphone-session').then((r) => r.json()),
 })
@@ -543,7 +543,11 @@ Para desligar a renovação, não passe `refreshSession`. Eventos:
 `refreshSession`, `session:expiring` (chame `setAuth()` por conta própria).
 
 `setAuth(sessao)` entra na hora, sem recarregar a página, mesmo com o webphone
-já na tela de login.
+já na tela de login. O nome da pessoa vem junto, e troca quando outra entra por
+cima. Até a 0.9.1 a sessão era gravada, mas a tela de login só saía ao recarregar.
+
+`logout()` apaga a sessão, mas a tela aberta não volta sozinha ao login. No
+botão de sair do seu sistema, chame também `destroy()`.
 
 Sem renovação possível, o webphone não fica logado sem direito a nada: ele
 avisa a pessoa ("Você foi desconectado") e, no OK, volta para a tela de login —
@@ -783,9 +787,11 @@ arraste continuam desligados, como sempre estiveram no host standalone.
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | Como o webphone é carregado — ver abaixo |
 | `hostUrl` | `string` | `https://webphone.bravophone.com/` | Origem do webphone (só no modo `hosted`) |
 | `position` | `string` | `'bottom-right'` | Canto inicial |
+| `hostBase` | `string` | CDN desta versão | De onde vêm os arquivos (só em `srcdoc`). Termina em `/` |
 | `open` | `boolean` | `false` | Abrir já visível |
 | `launcher` | `boolean` | `true` | Exibir a aba lateral de abertura |
 | `launcherSide` | `'right' \| 'left'` | `'right'` | Lado em que a aba fica colada |
+| `launcherIcon` | `'phone-waves' \| 'waveform' \| 'headset' \| 'chat-phone'` | `'phone-waves'` | Desenho da aba |
 | `frame` | `'none' \| 'bar'` | `'none'` | Moldura da janela — ver abaixo |
 | `dockTop` | `'max' \| 'top-half'` | `'max'` | O que arrastar até a borda superior faz |
 | `resizable` | `boolean` | `false` | Travado em 380×640 por padrão; `true` libera alças e encaixe |
@@ -954,8 +960,16 @@ O encaixe persiste entre sessões e é **recalculado para a viewport atual** ao 
 — uma janela docada ontem numa tela larga não volta com a geometria de ontem.
 
 **Telefonia** — todos retornam `Promise`:
-`call(number, meta?)` · `hangup()` · `answer()` · `mute(on?)` · `hold(on?)` ·
-`sendDTMF(tone)` · `transfer(to)` · `getStatus()` · `setAuth(token)` · `logout()`
+`call(number, meta?)` · `hangup()` · `answer()` · `mute()` · `hold()` ·
+`sendDTMF(tone)` · `transfer(to)` · `getStatus()` · `setAuth(sessao)` · `logout()`
+
+`mute()` e `hold()` alternam: não aceitam `true`/`false`. Desde a 0.10.0 dá para
+entrar no mudo enquanto a ligação ainda chama, e ele continua valendo quando
+atendem. Numa ligação recebida, só depois de atender.
+
+**O que a pessoa vê na ligação** (0.10.0): ao ligar, por qual número a ligação sai
+e para quem vai; ao receber, por qual número da empresa ela entrou, quando a
+central informa. Os Recentes somem durante a ligação e voltam ao desligar.
 
 ### Eventos
 
@@ -966,7 +980,8 @@ off()  // remove o listener
 
 `ready` · `state` · `call:dialing` · `call:incoming` · `call:answered` ·
 `call:ended` · `media:blocked` · `resize` · `reveal` · `open` · `close` ·
-`error` · `crm:pronto` (o núcleo da extensão carregou) · `crm:status` (o
+`error` · `extension` (o ramal mudou de estado; `reason` diz por quê) · `recents` ·
+`session:renewed` · `session:expiring` · `session:expired` · `crm:pronto` (o núcleo da extensão carregou) · `crm:status` (o
 resultado do login com `crm.token`) · `crm:ligar` (um botão do CRM ligou, e por
 qual rota). Use `'*'` para receber todos como
 `{ event, payload }`.

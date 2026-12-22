@@ -246,6 +246,11 @@ fetch(<span class="c-str">'https://data.jsdelivr.com/v1/packages/npm/@bcvoz/webp
 <tr><td><code>email</code></td><td><code>string</code></td><td>—</td><td>Só <strong>sem</strong> sessão: a tela de login sobe com este e-mail</td></tr>
 <tr><td><code>iceServers</code></td><td><code>RTCIceServer[]</code></td><td>—</td><td>STUN/TURN da mídia; sem eles, só os candidatos do navegador</td></tr>
 <tr><td><code>branding</code></td><td><code>object</code></td><td>—</td><td>A sua marca no lugar da nossa, no webphone e no CRM: <code>name</code> (textos, título e chave de API), <code>article</code>, <code>texts</code>, <code>logo</code>, <code>headerLogo</code>, <code>titleLogo</code>, <code>icon</code>, <code>links</code> e a cor (<code>palette</code> ou <code>color</code>/<code>surface</code> em hex). Com <code>name</code>, o link que você não informar some</td></tr>
+<tr><td><code>apiBase</code></td><td><code>string</code></td><td><code>https://pabx.teambravotech.com</code></td><td>Acompanha o ramal: se ele for atribuído ou trocado no painel, o webphone reage sem novo login</td></tr>
+<tr><td><code>refreshSession</code></td><td><code>() =&gt; Promise</code></td><td>—</td><td>Busca sessão nova no seu backend antes de vencer e no 401. <strong>Sem ela, o login cai quando o prazo acaba</strong></td></tr>
+<tr><td><code>refreshMargin</code></td><td><code>number</code></td><td>20% do prazo, máx. 300</td><td>Segundos antes do vencimento para renovar</td></tr>
+<tr><td><code>refreshRetry</code></td><td><code>number</code></td><td><code>30</code></td><td>Segundos entre tentativas quando a renovação falha</td></tr>
+<tr><td><code>device</code></td><td><code>{ hostname?, user? }</code></td><td>—</td><td>Identifica a máquina para o administrador da conta</td></tr>
 <tr><td><code>mode</code></td><td><code>'hosted' | 'srcdoc'</code></td><td><code>'srcdoc'</code></td><td>Como o webphone é carregado</td></tr>
 <tr><td><code>hostBase</code></td><td><code>string</code></td><td>CDN da versão</td><td>Só em <code>srcdoc</code>. Deve terminar em <code>/</code></td></tr>
 <tr><td><code>hostUrl</code></td><td><code>string</code></td><td>domínio oficial</td><td>Só em <code>hosted</code></td></tr>
@@ -258,6 +263,8 @@ fetch(<span class="c-str">'https://data.jsdelivr.com/v1/packages/npm/@bcvoz/webp
 <tr><td><code>launcherSide</code></td><td><code>'right' | 'left'</code></td><td><code>'right'</code></td><td>Borda em que a aba cola</td></tr>
 <tr><td><code>launcherIcon</code></td><td><code>string</code></td><td><code>'phone-waves'</code></td><td><code>waveform</code>, <code>headset</code>, <code>chat-phone</code></td></tr>
 <tr><td><code>dockTop</code></td><td><code>'max' | 'top-half'</code></td><td><code>'max'</code></td><td>O que arrastar até o topo faz</td></tr>
+<tr><td><code>resizable</code></td><td><code>boolean</code></td><td><code>false</code></td><td>Travado em 380×640; <code>true</code> libera o redimensionamento</td></tr>
+<tr><td><code>recents</code></td><td><code>boolean</code></td><td><code>true</code></td><td>Botão dos Recentes. Eles somem durante a ligação</td></tr>
 <tr><td><code>title</code></td><td><code>string</code></td><td><code>'BCVOZ'</code></td><td>Só com <code>frame: 'bar'</code></td></tr>
 </tbody>
 </table></div>
@@ -323,13 +330,13 @@ fetch(<span class="c-str">'https://data.jsdelivr.com/v1/packages/npm/@bcvoz/webp
 <tr><td><code>call(number, meta?)</code></td><td><code>{ok, phone}</code></td><td>Número em formato livre</td></tr>
 <tr><td><code>answer()</code></td><td><code>{ok}</code></td><td>Atende a chamada entrante</td></tr>
 <tr><td><code>hangup()</code></td><td><code>{ok}</code></td><td>Encerra a chamada atual</td></tr>
-<tr><td><code>mute()</code></td><td><code>{ok}</code></td><td><strong>Alterna</strong> — não aceita argumento</td></tr>
+<tr><td><code>mute()</code></td><td><code>{ok}</code></td><td><strong>Alterna</strong> — não aceita argumento. Vale desde que a ligação começa a chamar; numa recebida, só depois de atender</td></tr>
 <tr><td><code>hold()</code></td><td><code>{ok}</code></td><td><strong>Alterna</strong> — não aceita argumento</td></tr>
 <tr><td><code>sendDTMF(tone)</code></td><td><code>{ok}</code></td><td>Um caractere: <code>0-9</code>, <code>*</code>, <code>#</code></td></tr>
 <tr><td><code>transfer(to)</code></td><td><code>{ok}</code></td><td>Ramal ou número de destino</td></tr>
 <tr><td><code>getStatus()</code></td><td><code>PhoneStatus</code></td><td>Estado atual da linha</td></tr>
-<tr><td><code>setAuth(token)</code></td><td><code>{ok}</code></td><td>Troca a sessão sem recarregar</td></tr>
-<tr><td><code>logout()</code></td><td><code>{ok}</code></td><td>Encerra a sessão</td></tr>
+<tr><td><code>setAuth(sessao)</code></td><td><code>{ok}</code></td><td>Entra ou troca de pessoa na hora, mesmo da tela de login. Passe a sessão inteira</td></tr>
+<tr><td><code>logout()</code></td><td><code>{ok}</code></td><td>Apaga a sessão. A tela aberta não volta sozinha ao login: chame também <code>destroy()</code></td></tr>
 </tbody>
 </table></div>
 
@@ -417,7 +424,11 @@ off()   <span class="c-com">// remove o listener — útil ao desmontar um compo
 <thead><tr><th>Evento</th><th>Payload</th><th>Quando</th></tr></thead>
 <tbody>
 <tr><td><code>ready</code></td><td><code>{ version }</code></td><td>A ponte conectou; aceita comandos</td></tr>
-<tr><td><code>state</code></td><td><code>{ state }</code></td><td><code>connecting</code>, <code>ready</code>, <code>error</code></td></tr>
+<tr><td><code>state</code></td><td><code>{ state }</code></td><td><code>ready</code> ao conectar, <code>error</code> quando a sessão cai</td></tr>
+<tr><td><code>extension</code></td><td><code>{ hasExtension, reason, message }</code></td><td>O ramal mudou de estado; <code>reason</code> explica o webphone que não registra</td></tr>
+<tr><td><code>session:renewed</code></td><td><code>{ expiresIn }</code></td><td>Sessão renovada e aplicada</td></tr>
+<tr><td><code>session:expiring</code></td><td><code>{ expiresAt }</code></td><td>Vai vencer e não há <code>refreshSession</code>: chame <code>setAuth()</code></td></tr>
+<tr><td><code>session:expired</code></td><td><code>{ reason, origin }</code></td><td>Venceu sem renovar; volta à tela de login</td></tr>
 <tr><td><code>call:dialing</code></td><td><code>CallInfo</code></td><td>Chamada de saída iniciada</td></tr>
 <tr><td><code>call:incoming</code></td><td><code>CallInfo</code></td><td>Entrante — a janela se abre sozinha</td></tr>
 <tr><td><code>call:answered</code></td><td><code>CallInfo</code></td><td>Atendida</td></tr>
@@ -426,6 +437,11 @@ off()   <span class="c-com">// remove o listener — útil ao desmontar um compo
 <tr><td><code>open</code> / <code>close</code></td><td>—</td><td>Janela exibida ou recolhida</td></tr>
 <tr><td><code>reveal</code></td><td>—</td><td><code>reveal()</code> foi chamado</td></tr>
 <tr><td><code>error</code></td><td><code>{ message }</code></td><td>Falha na ponte ou no carregamento</td></tr>
+<tr><td><code>media:blocked</code></td><td><code>{ reason, message }</code></td><td>O navegador não achou caminho para o áudio: a ligação vai ficar muda</td></tr>
+<tr><td><code>recents</code></td><td><code>{ open }</code></td><td>O painel de Recentes abriu ou fechou</td></tr>
+<tr><td><code>crm:pronto</code></td><td><code>{ tipo, extensao }</code></td><td>Os botões do CRM carregaram</td></tr>
+<tr><td><code>crm:status</code></td><td><code>{ tipo, status }</code></td><td>Resultado do login rápido</td></tr>
+<tr><td><code>crm:ligar</code></td><td><code>{ tipo, telefone, rota }</code></td><td>Alguém ligou por um botão do CRM</td></tr>
 </tbody>
 </table></div>
 
@@ -486,7 +502,7 @@ off()   <span class="c-com">// remove o listener — útil ao desmontar um compo
   <span class="c-key">if</span> (window.__bpCarregando) <span class="c-key">return</span> window.__bpCarregando
   window.__bpCarregando = <span class="c-key">new</span> Promise((ok, erro) =&gt; {
     <span class="c-key">const</span> s = document.createElement(<span class="c-str">'script'</span>)
-    s.src = <span class="c-str">'https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.7'</span>
+    s.src = <span class="c-str">'https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.10.0/dist/bcvoz.umd.js'</span>
     s.async = <span class="c-key">true</span>
     s.onload  = () =&gt; window.BCVoz ? ok(window.BCVoz)
       : erro(<span class="c-key">new</span> Error(<span class="c-str">'carregou mas a API não apareceu'</span>))
