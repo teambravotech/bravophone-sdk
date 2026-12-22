@@ -606,6 +606,8 @@ export interface BCVozAPI {
   /** Alterna a espera. Também é toggle, não set. */
   hold(): Promise<{ ok: true }>
   sendDTMF(tone: string): Promise<{ ok: true }>
+  /** Transfere para um ramal da lista, pelo número exato. Rejeita se ele estiver
+   *  offline, em ligação ou fora da lista. */
   transfer(to: string): Promise<{ ok: true }>
   getStatus(): Promise<PhoneStatus>
 

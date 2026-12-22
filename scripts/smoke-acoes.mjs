@@ -53,7 +53,19 @@ function botao({ titulo = null, texto = '', classe = '', disabled = false }) {
   return b
 }
 
+/** Uma linha da lista de transferência, no formato do bundle: o ramal fora do ar
+ *  não tem `disabled`, só a classe; e o número é o primeiro nó do `.text-tiny`. */
+function linha(nome, ramal, ativo) {
+  const b = botao({
+    texto: `${nome}${ramal}${ativo ? 'Disponível' : 'Offline'}`,
+    classe: 'w-full flex ' + (ativo ? 'hover:bg-gray-200 cursor-pointer' : 'opacity-50 cursor-not-allowed'),
+  })
+  b.querySelector = (sel) => (sel === '.text-tiny' ? { firstChild: { textContent: ramal } } : null)
+  return b
+}
+
 function montarAmbiente({ comLista = true, ramalAtivo = true,
+                          lista = [['Maria Silva', '2011', ramalAtivo], ['Joao Souza', '2012']],
                           campoMontado = true, semRotas = false } = {}) {
   const respostas = []   // o que a ponte devolveu ao pai
   const winLis = {}
@@ -69,10 +81,7 @@ function montarAmbiente({ comLista = true, ramalAtivo = true,
   }
   const teclas = ['1', '2ABC', '3DEF', '4GHI', '5JKL', '6MNO',
                   '7PQRS', '8TUV', '9WXYZ', '*', '0+', '#'].map((t) => botao({ texto: t }))
-  const ramais = comLista
-    ? [botao({ texto: 'Maria Silva · 2011', disabled: !ramalAtivo }),
-       botao({ texto: 'Joao Souza · 2012', disabled: false })]
-    : []
+  const ramais = (comLista ? lista : []).map(([nome, ramal, ativo = true]) => linha(nome, ramal, ativo))
 
   const store = {
     state: { callActive: true, callPhase: 'connected', isLogged: true, extension: { username: '1001' } },
@@ -290,6 +299,23 @@ console.log('\nações — transferir é dois passos na tela:')
   erro = null
   await comando(c, 'transfer', { to: '2011' }).catch((e) => { erro = e.message })
   check('ramal indisponível vira erro', /indisponivel/.test(erro || ''), erro)
+  check('e o ramal indisponível não é clicado', c.ramais[0].cliques === 0)
+
+  // O número é comparado inteiro: "10" não pode cair no 1001, nem num nome.
+  const d = montarAmbiente({ lista: [['Ana', '1001'], ['Sala 10', '2010'], ['Bia', '10']] })
+  await espera()
+  await comando(d, 'transfer', { to: '10' })
+  check('o 10 vai para o 10, e não para o 1001 nem para a "Sala 10"',
+    JSON.stringify(d.ramais.map((r) => r.cliques)) === '[0,0,1]', d.ramais.map((r) => r.cliques))
+}
+
+console.log('\nações — a lista de transferência deste teste é a do bundle:')
+{
+  const bundle = await readFile(join(ROOT, 'host/popup.js'), 'utf8')
+  check('o ramal é o primeiro nó do .text-tiny',
+    /"text-tiny mt-0\.5[^"]*"\},\[\w+\(\w+\(t\.ramal\),1\)/.test(bundle))
+  check('fora do ar é a classe cursor-not-allowed',
+    /t\.active\?"hover:bg-gray-200 cursor-pointer":"opacity-50 cursor-not-allowed"/.test(bundle))
 }
 
 console.log('\nações — o emitter não voltou pela porta dos fundos:')

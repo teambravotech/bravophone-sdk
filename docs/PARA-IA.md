@@ -207,7 +207,7 @@ Todos os de telefonia devolvem `Promise`.
 | `mute()` | `Promise<{ok}>` | **Toggle**, sem argumento. Vale desde que a ligação começa a chamar (0.10.0); numa recebida, só depois de atender |
 | `hold()` | `Promise<{ok}>` | **Toggle**, sem argumento |
 | `sendDTMF(tone)` | `Promise<{ok}>` | Um caractere: `'0'`–`'9'`, `'*'`, `'#'` |
-| `transfer(to)` | `Promise<{ok}>` | Ramal ou número de destino |
+| `transfer(to)` | `Promise<{ok}>` | Número exato de um ramal da lista de transferência (na Bravo Central, também um departamento). Rejeita se ele estiver offline, em ligação ou fora da lista |
 | `getStatus()` | `Promise<PhoneStatus>` | Ver formato abaixo |
 | `setAuth(sessao)` | `Promise<{ok}>` | Entra ou troca de pessoa na hora, sem recarregar, mesmo da tela de login. Passe a sessão inteira |
 | `setDevice({ hostname, user })` | `Promise<{ok}>` | Informa hostname/usuário para o REGISTER; se já registrado, reenvia |

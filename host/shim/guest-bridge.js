@@ -694,8 +694,14 @@
      * Transferir é dois passos na tela: abrir a lista e escolher o ramal.
      *
      * O painel carrega os ramais por rede, então o segundo waitFor tem prazo
-     * maior. Um ramal offline ou em ligação vem desabilitado — o clique
-     * devolve isso em vez de fingir que transferiu.
+     * maior.
+     *
+     * O número é comparado inteiro, no campo próprio dele: procurar no texto da
+     * linha mandava quem pedia o 10 para o 1001, ou para um nome com "10".
+     *
+     * Um ramal offline ou em ligação NÃO vem com `disabled`: a tela só o deixa
+     * apagado (`cursor-not-allowed`) e mostra um aviso ao clicar. Aqui vira erro,
+     * em vez de fingir que transferiu.
      */
     transfer: function (p) {
       if (!p || !p.to) throw new Error('destino ausente')
@@ -704,13 +710,22 @@
 
       return clicarBotao(porAcao(['callActionTransfer']), 'abrir a transferencia')
         .then(function () {
+          var apagado = false
           return clicarBotao(function () {
             var itens = document.querySelectorAll('.call-screen .space-y-2 button')
             for (var i = 0; i < itens.length; i++) {
-              if ((itens[i].textContent || '').indexOf(destino) >= 0) return itens[i]
+              // A linha de baixo é "<ramal> ● Disponível": o número é o primeiro nó.
+              var campo = itens[i].querySelector('.text-tiny')
+              var ramal = campo && campo.firstChild ? campo.firstChild.textContent : ''
+              if (String(ramal || '').trim() !== destino) continue
+              apagado = /(^|\s)cursor-not-allowed(\s|$)/.test(itens[i].className || '')
+              return apagado ? { disabled: true } : itens[i]
             }
             return null
-          }, 'achar o ramal ' + destino + ' na lista', 12000)
+          }, 'transferir para o ramal ' + destino, 12000).catch(function (err) {
+            if (apagado) throw new Error('ramal ' + destino + ' indisponivel: offline ou em ligacao')
+            throw err
+          })
         })
         .then(function () { return { ok: true, to: destino } })
     },
