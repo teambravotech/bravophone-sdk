@@ -35,7 +35,7 @@ plausível.
 ## Regra 1 — como buscar "a última versão" (não é a URL sem versão)
 
 A URL sem versão parece a resposta óbvia e é **a pior opção**. O jsDelivr
-entrega `/npm/@bcvoz/webphone` e as faixas (`@0.7`) com
+entrega `/npm/@bcvoz/webphone` e as faixas (`@0.10`) com
 `max-age=604800`: sete dias de cache **no navegador de quem acessa**. Publicar
 uma correção não alcança essa pessoa, e purgar o CDN não adianta — o cache
 está na máquina dela. Já a URL com versão exata é `immutable`.
@@ -136,7 +136,7 @@ os tipos:
 import type { BCVozAPI, BCVozSession } from '@bcvoz/webphone'
 ```
 
-Trave a versão com `<script src=".../@0.7.1/dist/bcvoz.umd.js">` **apenas**
+Trave a versão com `<script src=".../@0.10.0/dist/bcvoz.umd.js">` **apenas**
 se eu pedir explicitamente (política de build, SRI, integração de terceiros).
 
 ## Regra 2 — montar uma vez só
@@ -180,7 +180,12 @@ BCVoz.init({
   webphone".
 - Nunca escreva a sessão literal no HTML nem em arquivo versionado. Ela é por
   usuário e vem de {{ONDE_A_SESSAO_VEM}} em runtime.
-- Trocar de usuário sem recarregar: `setAuth(session)`.
+- Entrar ou trocar de usuário sem recarregar: `setAuth(session)`, com a sessão
+  inteira. Funciona mesmo com o webphone na tela de login.
+- A sessão vence: passe `refreshSession: async () => sessaoNova` (pode devolver só
+  `{ vxToken, expiresIn }`). Sem ela, trate `session:expiring` com `setAuth()`.
+- Ao sair do sistema: `logout()` e depois `destroy()`. O `logout()` sozinho apaga a
+  sessão, mas não tira o webphone aberto da tela.
 - `apiBase: 'https://pabx.teambravotech.com'` (opcional) faz o SDK acompanhar o
   ramal: se um for atribuído ou trocado no painel, o webphone reage sem novo
   login.
@@ -204,18 +209,25 @@ O UMD expõe `window.BCVoz`. **Não** use `BCVoz.default`.
 | `token` | `string` | — | Atalho para `{ vxToken }`; insuficiente sozinho |
 | `email` | `string` | — | **Só sem sessão**: a tela de login do webphone sobe preenchida. Só em `srcdoc` |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da mídia; sem eles o webphone usa só os candidatos do navegador |
-| `branding` | `object` | — | Tira a marca BCVOZ: `{ name, logo, links }`. `name` escreve o nome do cliente no lugar do logotipo, no titulo e nos textos; `name: ''` nao renderiza nada. `{ logo: false\|url, links: false\|{ signup, support, portal } }`. Só em `srcdoc` |
+| `branding` | `object` | — | White-label completo (webphone e CRM). `name` troca "BCVOZ" em todos os textos, no título e no nome da chave de API criada no CRM (`name: ''` = sem marca); `article: 'o'\|'a'`; `texts: { 'frase original': 'sua frase' }`; `logo: false\|url` é o da tela de login (+ `logoLight`, `logoHeight`); `headerLogo` o do cabeçalho; `titleLogo` o da barra (`frame: 'bar'`); `icon` o símbolo no CRM; `palette` (ver `BCVoz.palettes`) ou `color`/`colorHover`/`surface`/`surfaceLight` em hex; `links: false\|{ signup, support, portal, sales, speedtest, status, help, terms }`: URL troca, `false` tira e, **com `name`, o que não for informado some**. Só cor e `titleLogo` valem em `hosted` |
 | `apiBase` | `string` | `https://pabx.teambravotech.com` | Acompanha o ramal do usuário |
+| `refreshSession` | `() => Promise<{ vxToken, expiresIn }>` | — | Renova a sessão pelo seu backend. Sem ela o login cai quando o prazo acaba |
+| `refreshMargin` / `refreshRetry` | `number` | 20% do prazo / `30` | Segundos: antes de vencer e entre tentativas |
+| `device` | `{ hostname?, user? }` | — | Identifica a máquina para o administrador da conta |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | `'hosted'` **exige** `hostUrl` |
 | `hostUrl` | `string` | — | Só em `hosted`; sem default, de propósito |
 | `hostBase` | `string` | CDN desta versão | Só em `srcdoc`; deve terminar em `/` |
-| `frame` | `'bar' \| 'none'` | `'bar'` | `'none'` = sem barra, UI ocupa 100% |
+| `crm` | `'auto' \| string \| object` | — | Só dentro de Juríchat, BravoChat, Fluxo Jurídico, Z-PRO, DataCrazy ou Leona: botões na conversa e login rápido. **Em outro CRM, não passe**: use `call()` no seu botão |
+| `quickLogin` | `boolean` | `true` | `false` desliga o login rápido do CRM; a pessoa entra com e-mail e senha. Os botões de ligar continuam |
+| `frame` | `'none' \| 'bar'` | `'none'` | Sem barra, igual à extensão; `'bar'` põe a barra de título |
 | `position` | `'bottom-right' \| 'bottom-left' \| 'top-right' \| 'top-left'` | `'bottom-right'` | Canto inicial |
 | `open` | `boolean` | `false` | `false` = começa recolhido na aba lateral |
 | `launcher` | `boolean` | `true` | Aba lateral de abertura |
 | `launcherSide` | `'right' \| 'left'` | `'right'` | Borda em que a aba cola |
 | `launcherIcon` | `'phone-waves' \| 'waveform' \| 'headset' \| 'chat-phone'` | `'phone-waves'` | |
 | `dockTop` | `'max' \| 'top-half'` | `'max'` | O que arrastar até o topo faz |
+| `resizable` | `boolean` | `false` | Travado em 380×640; `true` libera o redimensionamento |
+| `recents` | `boolean` | `true` | Botão dos Recentes |
 | `title` | `string` | `'BCVOZ'` | Só com `frame: 'bar'` |
 
 `'srcdoc'` (padrão) roda o iframe na origem do próprio site e busca o webphone
@@ -250,18 +262,23 @@ const off = BCVoz.on('call:incoming', (call) => { /* … */ })
 off()   // remove
 ```
 
-`ready` `{version}` · `state` `{state: 'connecting'|'ready'|'ringing'|'incall'|'error'}` ·
+`ready` `{host}` · `state` `{state: 'ready'|'error'}` ·
 `call:dialing` · `call:incoming` · `call:answered` · `call:ended` (todos com
 `CallInfo` = `{ id, number, direction }`) · `resize` `{width, height, dock}` ·
 `extension` `{hasExtension, reason, message}` · `open` · `close` · `reveal` ·
-`error` `{message}`. Use `on('*', ({event, payload}) => …)` só para depurar.
+`error` `{message}` · `recents` `{open}` · `media:blocked` `{reason, message}` (a
+ligação vai ficar muda) · `session:renewed` `{expiresIn}` · `session:expiring`
+`{expiresAt}` · `session:expired` `{reason, origin}` · `crm:pronto`
+`{tipo, extensao}` · `crm:status` `{tipo, status}` · `crm:ligar`
+`{tipo, telefone, rota}`. Use `on('*', ({event, payload}) => …)` só para depurar.
 
 ## As armadilhas que mais custam tempo
 
 1. **HTTPS ou `localhost`.** `getUserMedia` não existe fora de contexto seguro;
    o webphone carrega e nunca captura áudio. O SDK avisa no console, não lança.
 2. **`mute()` e `hold()` não aceitam argumento** — são toggle. `mute(true)` não
-   faz o que parece: o argumento é ignorado.
+   faz o que parece: o argumento é ignorado. O mudo já vale enquanto a ligação
+   chama; numa recebida, só depois de atender.
 3. **`call()` pode rejeitar** (número inválido, webphone ainda subindo).
    Sempre `.catch()`: sem ele o clique do usuário falha em silêncio.
 4. **Não existe `call:failed`.** Chamada que não completa chega como `call:ended`.

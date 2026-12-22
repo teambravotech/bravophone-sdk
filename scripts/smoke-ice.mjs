@@ -73,7 +73,7 @@ function montarAmbiente({ iceServers } = {}) {
   // primeiro: é o caminho normal e não depende de relógio.
   const assinantes = []
   const store = {
-    state: { callActive: false, callPhase: null, isLogged: true, extension: { username: '1001', password: 'x' } },
+    state: { callActive: false, callPhase: 'idle', isLogged: true, extension: { username: '1001', password: 'x' } },
     commit() {}, subscribe(fn) { assinantes.push(fn) },
   }
   const notificar = () => assinantes.forEach((fn) => fn())
@@ -242,12 +242,15 @@ console.log('\nICE — a faixa some quando a chamada termina:')
   faixa.remove = () => { removida = true }
 
   // O vigia compara um retrato com o anterior: primeiro em chamada, depois
-  // fora dela. Ele só começa quando acha o store, o que é assíncrono.
+  // fora dela. Ele só começa quando acha o store, o que é assíncrono — e lê
+  // depois do lote de commits, então início e fim não cabem no mesmo instante.
   await espera(30)
   amb.store.state.callActive = true
   amb.notificar()
+  await espera(5)
   amb.store.state.callActive = false
   amb.notificar()
+  await espera(5)
   check('o fim da chamada tira a faixa', removida,
     'a faixa ficaria para sempre na janela')
 }

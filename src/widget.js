@@ -3,11 +3,18 @@ import { makeDraggable, loadGeometry, clamp } from './draggable.js'
 import { createBridge } from './bridge.js'
 import { makeLauncher, loadLauncherState, clampY } from './launcher.js'
 import { ICONS, DEFAULT_ICON, GRIP_ICON } from './icons.js'
-import { buildSrcdoc } from './srcdoc.js'
+import { buildSrcdoc, hostBase as baseNoCdn } from './srcdoc.js'
 import { acompanharRamal } from './ramal.js'
 import { manterSessao } from './sessao.js'
 import { normalizarEmail } from './login.js'
-import { normalizarMarca } from './marca.js'
+import { normalizarCrm, criarClienteCrm } from './crm.js'
+import { adaptadorDaPagina, idsDosBotoes, idsDoLogarCom } from './crm/adaptadores.js'
+import { criarChromeDaPagina, criarFetchDoCrm, carregarCrm } from './crm/pagina.js'
+import {
+  normalizarMarca, cssDaMarcaNaMoldura, logoDaBarra, soNoSrcdoc, cssDaMarca, cssDaMarcaNoCrm, marcaNaTela,
+  nomeDaChave, SELETOR_NO_CRM,
+} from './marca.js'
+import { motorDaMarca } from './marca-textos.js'
 
 const DEFAULTS = {
   // 380x640 é a geometria da janela nativa da extensão — o layout do
@@ -72,10 +79,12 @@ export function createWidget(options) {
     // vazio, quer a barra sem título). O default entra depois, porque pode
     // vir do branding.
     title,
-    // 'bar' por padrão: título, indicador de estado e controles visíveis.
-    // 'none' preserva 100% da UI do webphone — sem barra, o arraste vem de
-    // dentro do iframe e só um botão de fechar aparece no hover.
-    frame = 'bar',
+    // 'none' por padrão desde a 0.10.0 (pedido do Vinicius, 21/12/2026): a
+    // janela fica igual à da extensão, com 100% da UI do webphone — o arraste
+    // vem de dentro do iframe e Recentes/fechar aparecem no hover. A marca mora
+    // no cabeçalho do próprio webphone (branding.headerLogo). 'bar' devolve a
+    // barra do SDK, com título, estado e minimizar.
+    frame = 'none',
     // O que arrastar até a borda de cima faz. 'max' é o gesto universal;
     // troque para 'top-half' se preferir as metades verticais no topo.
     dockTop = 'max',
@@ -109,8 +118,9 @@ export function createWidget(options) {
     // `disable_non_proxied_udp`). Ver o aviso `media:blocked`.
     iceServers = null,
     // White-label: tira (ou troca) o logotipo e os links do BCVOZ na tela de
-    // login. Para quem revende o webphone dentro do próprio produto — ver
-    // src/marca.js.
+    // login, põe o logotipo do integrador na barra de título e pinta a moldura
+    // com a cor dele. Para quem revende o webphone dentro do próprio produto —
+    // ver src/marca.js.
     branding = null,
     // () => Promise<sessão>: busca uma sessão nova no backend do integrador.
     // Sem ela o token vence e o login cai (ver sessao.js).
@@ -119,6 +129,16 @@ export function createWidget(options) {
     // e o intervalo entre tentativas que falharam. Ver sessao.js.
     refreshMargin,
     refreshRetry,
+    // O CRM em que o webphone está embutido. 'auto' (ou o id) roda o núcleo e o
+    // adaptador DA EXTENSÃO na página (src/crm/): botões, login rápido, troca de
+    // usuário, "Logar com" — a extensão já sabe onde fica cada coisa em cada CRM.
+    // { tipo, token } soma o login com o token que o próprio CRM entrega
+    // (src/crm.js). { botoes: { whatsapp: false } } esconde um botão.
+    crm,
+    // false: ninguém entra pelo CRM, só com e-mail e senha (ou com `session`).
+    // Some o "Entrar" da página e da tela de login, e param a entrada e a troca
+    // automáticas. Os botões de ligar continuam. Ver src/crm/pagina.js.
+    quickLogin = true,
     // false (padrão): o tamanho fica travado em 380x640 — sem alças nas
     // bordas e sem encaixe ao arrastar. A janela continua arrastável. A largura
     // só muda pelo botão de Recentes. true devolve o redimensionamento livre.
@@ -132,20 +152,39 @@ export function createWidget(options) {
   // A sessão em vigor. Começa com a do init e muda a cada renovação ou setAuth.
   let sessaoAtual = session || (token ? { vxToken: token } : null)
 
+  // `crm: 'auto'` (ou um id) vira { tipo }; o objeto vale como veio.
+  const loginRapido = quickLogin !== false
+  const crmPedido = typeof crm === 'string' ? { tipo: crm }
+    : (crm && typeof crm === 'object' ? crm : null)
+  // O login com o token entregue pelo CRM (src/crm.js) só existe com token. O
+  // CRM vale mesmo com sessão injetada: status e ativar usam o cliente dele.
+  const crmCfg = crmPedido && crmPedido.token ? normalizarCrm(crmPedido) : null
+  // A sessão que o núcleo da extensão abre pelo login rápido mora só no
+  // armazenamento do webphone; status/ativar a leem de lá quando não houver
+  // uma injetada.
+  const vxDoArmazem = () => {
+    try { const v = JSON.parse(localStorage.getItem('bp.local.bravophoneVxToken') || 'null'); return v || null } catch { return null }
+  }
+  const clienteCrm = crmCfg
+    ? criarClienteCrm({ apiBase, crm: crmCfg, vxToken: () => (sessaoAtual && sessaoAtual.vxToken) || vxDoArmazem() })
+    : null
+
   // Quem injeta sessão impõe a identidade: não há tela de login para preparar,
   // e o `email` não vale nada ali. Vale só no caminho oposto — sem sessão.
   const emailDeLogin = sessaoAtual ? null : normalizarEmail(email)
 
   // A marca é validada uma vez, no init: URL torta vira aviso aqui, e não
   // um link quebrado na cara de quem for usar.
-  const marca = normalizarMarca(branding)
+  // `let`: BCVoz.setBranding() troca a marca com o webphone aberto.
+  let marca = normalizarMarca(branding)
 
   // O título da barra segue a mesma marca do resto: quem deu um nome ao
   // branding não deveria ter de repeti-lo aqui. `title` explícito ainda
   // manda, e vazio quer dizer barra sem título — não "volte a escrever BCVOZ".
-  const titulo = title !== undefined
+  const tituloDe = (m) => (title !== undefined
     ? String(title)
-    : (marca && marca.nome !== null ? marca.nome : 'BCVOZ')
+    : (m && m.nome !== null ? m.nome : 'BCVOZ'))
+  const titulo = tituloDe(marca)
 
   const srcdoc = mode === 'srcdoc'
   // Em srcdoc o documento herda a origem do site, então é com ela que a ponte
@@ -159,9 +198,14 @@ export function createWidget(options) {
   // A moldura acompanha o tema do webphone. Antes de o iframe carregar não há
   // quem perguntar, então partimos do sistema — que é o padrão do webphone
   // também, e por isso os dois combinam desde o primeiro quadro.
+  // O logotipo da barra tem uma arte por tema, e quem troca a imagem é este
+  // gancho — preenchido adiante, quando houver logotipo. Declarado aqui porque
+  // o seguirTema já existe antes do header ser montado.
+  let aoTrocarTema = null
   const seguirTema = (tema) => {
     if (tema === 'claro') mount.setAttribute('data-bp-tema', 'claro')
     else mount.removeAttribute('data-bp-tema')
+    if (aoTrocarTema) aoTrocarTema(tema === 'claro' ? 'claro' : 'escuro')
   }
   try {
     seguirTema(window.matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro')
@@ -169,6 +213,13 @@ export function createWidget(options) {
 
   const shadow = mount.attachShadow({ mode: 'open' })
   shadow.appendChild(h('style', { text: WIDGET_CSS }))
+  // A cor da marca entra numa SEGUNDA folha, depois da nossa. Mesmo seletor,
+  // ordem decide: `:host` do integrador vence o `:host` de fábrica sem precisar
+  // de !important, e o bloco do tema claro continua valendo no tema claro —
+  // o que um style inline no host estragaria, por vencer os dois de uma vez.
+  const marcaCss = cssDaMarcaNaMoldura(marca)
+  let folhaDaMoldura = marcaCss ? h('style', { text: marcaCss }) : null
+  if (folhaDaMoldura) shadow.appendChild(folhaDaMoldura)
 
   const geometryDefaults = (() => {
     const { width, height, margin } = DEFAULTS
@@ -202,11 +253,25 @@ export function createWidget(options) {
   const btnClose = h('button', { class: 'bp-btn bp-btn-close', title: 'Fechar', text: '×' })
   const btnRecentes = h('button', { class: 'bp-btn bp-btn-recentes', type: 'button' })
   btnRecentes.innerHTML = ICONE_RECENTES
+  // O logotipo da barra, quando há: uma imagem no lugar do texto. É a versão
+  // compacta da marca (titleLogo), não a da tela de login — ver src/marca.js.
+  // Função porque o setBranding() remonta o mesmo elemento.
+  const elementoDaMarca = (m) => {
+    const t = tituloDe(m)
+    const barra = logoDaBarra(m)
+    aoTrocarTema = null
+    if (!barra) return t ? h('span', { class: 'bp-title', text: t }) : null
+    const img = h('img', { class: 'bp-logo', src: barra.escuro, alt: t || 'Webphone', draggable: 'false' })
+    aoTrocarTema = (tema) => { img.src = tema === 'claro' ? barra.claro : barra.escuro }
+    aoTrocarTema(mount.getAttribute('data-bp-tema') === 'claro' ? 'claro' : 'escuro')
+    return img
+  }
+  let marcaEl = elementoDaMarca(marca)
   const header = h('div', { class: 'bp-header' }, [
     status,
     // Sem título não entra elemento nenhum: um <span> vazio ainda ocuparia o
     // espaço do flex e empurraria os botões.
-    ...(titulo ? [h('span', { class: 'bp-title', text: titulo })] : []),
+    ...(marcaEl ? [marcaEl] : []),
     ...(recents ? [btnRecentes] : []),
     btnMin,
     btnClose,
@@ -239,10 +304,15 @@ export function createWidget(options) {
         "[BCVoz] email só vale em mode 'srcdoc': no hospedado a tela de login " +
         'é de outra origem, e um e-mail na URL do iframe acabaria em log de servidor.')
     }
-    if (marca) {
+    // Só o que vive DENTRO do documento do webphone se perde aqui. Cor,
+    // paleta e logotipo da barra são da moldura, que é nossa nos dois modos —
+    // avisar sobre eles seria avisar errado.
+    const perdidos = soNoSrcdoc(marca)
+    if (perdidos.length) {
       console.warn(
-        "[BCVoz] branding só vale em mode 'srcdoc': no hospedado o documento é " +
-        'de outra origem e o SDK não alcança o CSS dele.')
+        "[BCVoz] branding." + perdidos.join(', branding.') + " só vale em mode 'srcdoc': " +
+        'no hospedado o documento é de outra origem e o SDK não alcança o CSS dele. ' +
+        'As cores e o titleLogo continuam valendo.')
     }
     frameEl.setAttribute('src',
       buildSrc(new URL(hostUrl), { token, embed: '1', parent: location.origin }))
@@ -351,25 +421,7 @@ export function createWidget(options) {
           bridge.call('ice', { iceServers }).catch(() => {})
         }
 
-        // O ramal pode ser atribuído ou trocado sem novo login. Só faz
-        // sentido acompanhar se soubermos para onde perguntar.
-        const tokenApi = sessaoAtual?.vxToken
-        if (apiBase && tokenApi && !ramalWatcher) {
-          ramalWatcher = acompanharRamal({
-            apiBase,
-            token: tokenApi,
-            onConsulta: (buscando) => {
-              bridge.call('extensionStatus', { buscando }).catch(() => {})
-            },
-            onMudanca: (status) => {
-              bridge.call('extensionStatus', { status }).catch(() => {})
-              emit('extension', status)
-            },
-            // 401: o token venceu antes do previsto. Renova na hora; só se
-            // não der vira erro (ver emitirSessao).
-            onErroSessao: () => { sessaoViva.renovarAgora('401') },
-          })
-        }
+        acompanharRamalSePuder()
       }
       // O webphone também descobre sozinho que o token morreu — é ele quem
       // toma o 401 nas consultas de dentro. Mesmo tratamento do nosso aviso,
@@ -380,8 +432,12 @@ export function createWidget(options) {
         status.dataset.state = st
         launcherBtn.dataset.state = st
       }
+      // A JANELA DO WEBPHONE (12/12/2026): na extensão, uma ligação que chega abre a janela dela; no embed, o mesmo
+      // pedido chega aqui pelo shim, e a janela é este widget. Sem isto ele ficava fechado e a ligação tocava sem
+      // ninguém achar onde.
+      if (name === 'window:create' || name === 'window:focus') { abrirParaLigacao(); return }
       if (name === 'call:incoming') {
-        api.show()
+        abrirParaLigacao()
         launcherBtn.dataset.badge = '1'
         launcherBtn.dataset.state = 'ringing'
       }
@@ -390,6 +446,7 @@ export function createWidget(options) {
       // distingue desligar de não completar, e inventar a diferença aqui seria
       // adivinhação.
       if (name === 'call:ended') {
+        voltarAoQueEra()
         delete launcherBtn.dataset.badge
         launcherBtn.dataset.state = 'ready'
       }
@@ -404,8 +461,107 @@ export function createWidget(options) {
   })
 
   let minimized = false
+  // Como a janela estava quando a ligação a abriu: 'fechada', 'minimizada' ou
+  // null (a ligação não mexeu nela, ou a pessoa mexeu depois).
+  let antesDaLigacao = null
+
+  /**
+   * Põe o webphone inteiro à vista para uma ligação que chega.
+   *
+   * Minimizado, ele está "aberto" mas só com a barra de título: o botão de
+   * atender não aparece, então restaura. E a mesma ligação pede a janela até
+   * três vezes (window:focus, window:create e call:incoming); só a primeira
+   * abre, para o integrador não receber três 'open'.
+   */
+  const abrirParaLigacao = () => {
+    // Um segundo pedido da mesma ligação encontra tudo à vista e não mexe na
+    // lembrança do primeiro.
+    const estava = root.hidden ? 'fechada' : minimized ? 'minimizada' : null
+    if (!estava) return
+    if (minimized) api.minimize(false)
+    if (root.hidden) api.show()
+    antesDaLigacao = estava
+  }
+
+  /**
+   * Terminou a ligação: a janela volta a ser o que era antes de tocar.
+   *
+   * Só desfaz o que a própria ligação fez. Se a pessoa já estava com o
+   * webphone aberto, ou mexeu nele durante a conversa, fica como ela deixou.
+   */
+  const voltarAoQueEra = () => {
+    const era = antesDaLigacao
+    antesDaLigacao = null
+    if (era === 'fechada') api.hide()
+    if (era === 'minimizada') api.minimize(true)
+  }
+
   let revealTimer = null
   let ramalWatcher = null
+  let destruido = false
+
+  /**
+   * O ramal pode ser atribuído ou trocado sem novo login. Só faz sentido
+   * acompanhar com o webphone de pé e uma sessão para perguntar — e a sessão
+   * pode chegar DEPOIS do ready, quando vem do login pelo CRM. Por isso isto
+   * roda nos dois momentos, e só a primeira vez que dá pega.
+   */
+  function acompanharRamalSePuder() {
+    const tokenApi = sessaoAtual?.vxToken
+    if (!apiBase || !tokenApi || ramalWatcher || !bridge.ready) return
+    ramalWatcher = acompanharRamal({
+      apiBase,
+      token: tokenApi,
+      onConsulta: (buscando) => {
+        bridge.call('extensionStatus', { buscando }).catch(() => {})
+      },
+      onMudanca: (status) => {
+        bridge.call('extensionStatus', { status }).catch(() => {})
+        emit('extension', status)
+      },
+      // 401: o token venceu antes do previsto. Renova na hora; só se
+      // não der vira erro (ver emitirSessao).
+      onErroSessao: () => { sessaoViva.renovarAgora('401') },
+    })
+  }
+
+  /** O que o integrador recebe em `crm:status`: nunca token nem credencial SIP. */
+  const avisarCrm = (status, dados) => {
+    const limpo = {}
+    for (const [k, v] of Object.entries(dados || {})) {
+      if (!/token|extension|senha|password|sip/i.test(k)) limpo[k] = v
+    }
+    emit('crm:status', { tipo: clienteCrm.tipo, status, ...limpo })
+  }
+
+  /**
+   * O login rápido pelo CRM. Com `logado`, a sessão entra como num setAuth;
+   * com qualquer outro status, o webphone fica na tela de login e o
+   * integrador sabe por quê.
+   */
+  const entrarPeloCrm = () => clienteCrm.entrar().then((r) => {
+    if (destruido) return { status: 'cancelado' }
+    if (r.sessao) {
+      return api.setAuth(r.sessao).then(() => {
+        avisarCrm('logado', { ramal: r.sessao.ramal, clienteId: r.sessao.clienteId, usuarioCriado: r.sessao.usuarioCriado })
+        return { status: 'logado' }
+      })
+    }
+    avisarCrm(r.status, r.dados)
+    return { status: r.status }
+  }, (err) => {
+    if (!destruido) avisarCrm('erro', { message: (err && err.message) || String(err) })
+    return { status: 'erro' }
+  })
+
+  /** A renovação pelo CRM: token novo do integrador, se ele der, e o mesmo login. */
+  const renovarPeloCrm = async () => {
+    await clienteCrm.renovarToken()
+    const r = await clienteCrm.entrar()
+    if (r.sessao) return r.sessao
+    avisarCrm(r.status, r.dados)
+    throw new Error('o login pelo ' + clienteCrm.nome + ' respondeu ' + r.status)
+  }
 
   /** Aplica no webphone uma sessão vinda do refreshSession. */
   const aplicarRenovada = (nova) => {
@@ -441,7 +597,8 @@ export function createWidget(options) {
   }
 
   const sessaoViva = manterSessao({
-    renovar: refreshSession,
+    // O refreshSession do integrador manda; sem ele, quem renova é o CRM.
+    renovar: refreshSession || (clienteCrm && loginRapido ? renovarPeloCrm : undefined),
     margem: refreshMargin,
     retry: refreshRetry,
     aplicar: aplicarRenovada,
@@ -450,14 +607,182 @@ export function createWidget(options) {
   // O expiresIn conta a partir de agora: é quando o srcdoc grava a validade.
   sessaoViva.programar(sessaoAtual)
 
+  /**
+   * A folha da marca DENTRO do webphone, trocada no lugar. No srcdoc o
+   * documento do iframe é da mesma origem da página, então o SDK alcança o
+   * <style id="bp-marca"> que o próprio srcdoc criou (ver src/srcdoc.js). Antes
+   * de o documento existir não há o que trocar: o `load` reaplica.
+   */
+  let marcaMudou = false
+  function aplicarMarcaNoWebphone() {
+    marcaMudou = true
+    let doc = null
+    try { doc = frameEl.contentDocument } catch { doc = null }
+    if (!doc || !doc.head) return
+    let folha = doc.getElementById('bp-marca')
+    if (!folha) {
+      folha = doc.createElement('style')
+      folha.id = 'bp-marca'
+      doc.head.appendChild(folha)
+    }
+    folha.textContent = cssDaMarca(marca) || ''
+    // Os textos e os links. Sem marca no init o srcdoc não instalou o motor:
+    // ele entra agora, no mesmo lugar.
+    const dentro = frameEl.contentWindow
+    const naTela = marcaNaTela(marca)
+    if (dentro && dentro.MutationObserver && (dentro.__bcvozMarca || naTela)) {
+      if (!dentro.__bcvozMarca) dentro.__bcvozMarca = motorDaMarca(dentro)
+      dentro.__bcvozMarca.trocar(naTela)
+    }
+  }
+  if (srcdoc) frameEl.addEventListener('load', () => { if (marcaMudou) aplicarMarcaNoWebphone() })
+
+  // ---- o núcleo da extensão na página do CRM (src/crm/) ----
+
+  const MSG_SEM_TOKEN = (m) => 'BCVoz.crm.' + m + '() precisa de crm.token: o núcleo da extensão entra pelo CRM ' +
+    'sozinho, mas as rotas do servidor pedem o token da pessoa.'
+  const semToken = (m) => Promise.reject(new Error(MSG_SEM_TOKEN(m)))
+
+  // Qual adaptador roda. Só no srcdoc: no hospedado o webphone é de outra
+  // origem e não enxerga a sessão que o núcleo grava na página.
+  let idAdaptador = null
+  if (crmPedido && crmPedido.adaptador !== false) {
+    if (!srcdoc) {
+      console.warn("[BCVoz] crm: o núcleo da extensão só roda em mode 'srcdoc' (o padrão): no hospedado o webphone " +
+        'não enxerga a sessão que ele abre. Os botões e o login rápido do CRM ficam de fora.')
+    } else {
+      idAdaptador = adaptadorDaPagina(window.location.hostname, crmPedido.tipo || 'auto')
+      if (!idAdaptador) console.warn('[BCVoz] crm: tipo desconhecido "' + crmPedido.tipo + '" — nenhum adaptador carregado.')
+    }
+  }
+
+  let botoesCfg = { whatsapp: true, convencional: true, logarCom: true, ...((crmPedido && crmPedido.botoes) || {}) }
+  let folhaDosBotoes = null
+
+  /**
+   * Esconder um botão do núcleo não pode tirá-lo do DOM nem pô-lo em
+   * display:none: `ligar()` aciona ESTE botão, e o núcleo abre o menu de números
+   * embaixo dele (getBoundingClientRect). Então ele fica invisível e fora do
+   * fluxo, mas com posição — que o botao() do integrador ajusta.
+   */
+  function pintarBotoesDoCrm() {
+    if (!idAdaptador) return
+    const ids = idsDosBotoes(idAdaptador)
+    const lc = idsDoLogarCom(idAdaptador)
+    const invisivel = '{position:fixed!important;opacity:0!important;pointer-events:none!important;' +
+      'width:1px!important;height:1px!important;min-width:0!important;overflow:hidden!important;' +
+      'margin:0!important;padding:0!important;border:0!important}'
+    const regras = []
+    if (botoesCfg.whatsapp === false) regras.push('#' + ids.whatsapp + invisivel)
+    if (botoesCfg.convencional === false) regras.push('#' + ids.convencional + invisivel)
+    if (botoesCfg.logarCom === false || !loginRapido) regras.push('#' + lc.botao + ',#' + lc.fechar + '{display:none!important}')
+    if (!folhaDosBotoes) {
+      folhaDosBotoes = document.createElement('style')
+      folhaDosBotoes.setAttribute('data-bcvoz-crm-botoes', idAdaptador)
+      ;(document.head || document.documentElement).appendChild(folhaDosBotoes)
+    }
+    folhaDosBotoes.textContent = regras.join('\n')
+  }
+
+  /**
+   * A marca do cliente no que o núcleo põe na página do CRM: textos, links, o
+   * símbolo do botão "Entrar" e o nome da chave de API que a conexão cria lá.
+   * Só nos nossos elementos — o texto do CRM não é tocado.
+   */
+  let motorDoCrm = null
+  let folhaDaMarcaNoCrm = null
+  function pintarMarcaNoCrm() {
+    if (!idAdaptador) return
+    window.__bcvozNomeDaChave = nomeDaChave(marca) || undefined
+    const css = cssDaMarcaNoCrm(marca)
+    if (css && !folhaDaMarcaNoCrm) {
+      folhaDaMarcaNoCrm = document.createElement('style')
+      folhaDaMarcaNoCrm.setAttribute('data-bcvoz-crm-marca', idAdaptador)
+      ;(document.head || document.documentElement).appendChild(folhaDaMarcaNoCrm)
+    }
+    if (folhaDaMarcaNoCrm) folhaDaMarcaNoCrm.textContent = css
+    const naTela = marcaNaTela(marca)
+    if (naTela && !motorDoCrm && window.MutationObserver) motorDoCrm = motorDaMarca(window, { seletor: SELETOR_NO_CRM })
+    if (motorDoCrm) motorDoCrm.trocar(naTela)
+  }
+
+  /** Liga pela regra do botão do núcleo, para a conversa aberta no CRM. */
+  function ligarPeloCrm(tipo, opcoes = {}) {
+    if (!idAdaptador) return Promise.reject(new Error('BCVoz.crm.ligar(): o núcleo da extensão não está rodando nesta página.'))
+    if (tipo !== 'whatsapp' && tipo !== 'convencional') {
+      return Promise.reject(new Error('BCVoz.crm.ligar(): use "whatsapp" ou "convencional".'))
+    }
+    const b = document.getElementById(idsDosBotoes(idAdaptador)[tipo])
+    if (!b) return Promise.reject(new Error('BCVoz.crm.ligar(): não há conversa aberta no CRM (o botão do núcleo não está na tela).'))
+    if (b.getAttribute('aria-disabled') === 'true') {
+      return Promise.reject(new Error(b.getAttribute('data-bp-motivo') || 'este botão está desligado agora'))
+    }
+    // O clique direito é o "trocar o número" do núcleo: abre o menu sempre.
+    b.dispatchEvent(new MouseEvent(opcoes.trocar ? 'contextmenu' : 'click', { bubbles: true, cancelable: true }))
+    return Promise.resolve({ ok: true })
+  }
+
+  /** Um botão do integrador que liga como o nosso. Devolve a função que o desliga. */
+  function botaoDoIntegrador(el, tipo, opcoes = {}) {
+    const alvo = typeof el === 'string' ? document.querySelector(el) : el
+    if (!alvo || typeof alvo.addEventListener !== 'function') throw new Error('BCVoz.crm.botao(): elemento não encontrado')
+    const aoClicar = (ev, trocar) => {
+      ev.preventDefault()
+      // O menu de números abre embaixo do botão do núcleo: se ele estiver
+      // escondido, leva-o para o canto do botão do integrador antes.
+      const b = idAdaptador && document.getElementById(idsDosBotoes(idAdaptador)[tipo])
+      if (b && botoesCfg[tipo] === false && alvo.getBoundingClientRect) {
+        const r = alvo.getBoundingClientRect()
+        b.style.setProperty('left', Math.round(r.right - 1) + 'px', 'important')
+        b.style.setProperty('top', Math.round(r.bottom - 1) + 'px', 'important')
+      }
+      ligarPeloCrm(tipo, { ...opcoes, trocar: trocar || opcoes.trocar }).catch((err) => emit('error', { message: err.message }))
+    }
+    const clique = (ev) => aoClicar(ev, false)
+    const direito = (ev) => aoClicar(ev, true)
+    alvo.addEventListener('click', clique)
+    alvo.addEventListener('contextmenu', direito)
+    return () => { alvo.removeEventListener('click', clique); alvo.removeEventListener('contextmenu', direito) }
+  }
+
+  // O `chrome` que o núcleo e o adaptador enxergam (src/crm/pagina.js).
+  let chromeDoCrm = null
+  if (idAdaptador) {
+    const base = hostBase || baseNoCdn(version)
+    chromeDoCrm = criarChromeDaPagina({
+      armazem: localStorage,
+      janela: window,
+      base,
+      versao: version,
+      emit,
+      loginRapido,
+      webphone: {
+        rotas: () => bridge.call('routes'),
+        escolherRota: (id) => bridge.call('setRoute', { id }),
+        ligar: (numero, meta) => bridge.call('call', { number: numero, meta }),
+        mostrar: () => abrirParaLigacao(),
+      },
+    })
+    window.__bcvozChrome = chromeDoCrm
+    window.__bcvozFetch = criarFetchDoCrm({ janela: window, loginRapido })
+    pintarBotoesDoCrm()
+    // Antes do núcleo carregar: a primeira frase dele já nasce com a marca.
+    pintarMarcaNoCrm()
+    carregarCrm({ id: idAdaptador, base })
+      .then(() => emit('crm:pronto', { tipo: idAdaptador, extensao: window.__bcvozCrmExtensao || null }))
+      .catch((err) => emit('error', { message: 'crm: ' + err.message }))
+  }
+
   const api = {
     el: mount,
     bridge,
     show() {
+      antesDaLigacao = null
       root.hidden = false
       emit('open')
     },
     hide() {
+      antesDaLigacao = null
       root.hidden = true
       emit('close')
     },
@@ -494,6 +819,7 @@ export function createWidget(options) {
     },
     get isOpen() { return !root.hidden },
     minimize(force) {
+      antesDaLigacao = null
       // Sem barra de título não há onde clicar para restaurar, então
       // minimizar recolhe para o launcher em vez de colapsar a janela.
       if (frame !== 'bar') { api.hide(); return }
@@ -531,9 +857,70 @@ export function createWidget(options) {
     setAuth(nova) {
       sessaoAtual = nova
       sessaoViva.programar(nova)
-      return bridge.call('auth', { session: nova })
+      const r = bridge.call('auth', { session: nova })
+      acompanharRamalSePuder()
+      return r
     },
+
+    /**
+     * Troca a marca com o webphone aberto, sem recarregá-lo: as cores da
+     * moldura, a barra (com `frame: 'bar'`) e, no srcdoc, os logotipos, os textos
+     * e os links — no webphone e na página do CRM. Substitui a marca inteira: o
+     * que não vier volta ao de fábrica, como no init. Recarregar derrubaria uma
+     * ligação em curso; por isso nada aqui recarrega.
+     */
+    setBranding(novo) {
+      marca = normalizarMarca(novo)
+
+      const css = cssDaMarcaNaMoldura(marca)
+      if (!folhaDaMoldura) { folhaDaMoldura = h('style'); shadow.appendChild(folhaDaMoldura) }
+      folhaDaMoldura.textContent = css
+
+      const novoEl = elementoDaMarca(marca)
+      if (marcaEl && novoEl) marcaEl.replaceWith(novoEl)
+      else if (marcaEl) marcaEl.remove()
+      else if (novoEl) header.insertBefore(novoEl, recents ? btnRecentes : btnMin)
+      marcaEl = novoEl
+      frameEl.setAttribute('title', tituloDe(marca) ? 'Webphone ' + tituloDe(marca) : 'Webphone')
+
+      if (srcdoc) {
+        aplicarMarcaNoWebphone()
+        pintarMarcaNoCrm()
+      } else {
+        const perdidos = soNoSrcdoc(marca)
+        if (perdidos.length) {
+          console.warn("[BCVoz] setBranding: branding." + perdidos.join(', branding.') +
+            " só vale em mode 'srcdoc'. As cores e o titleLogo foram aplicados.")
+        }
+      }
+      return { ok: true }
+    },
+
+    /**
+     * O CRM do init, ou null sem `crm`. As rotas do servidor (podeEntrar,
+     * status, ativar, acao, entrar, trocarToken) precisam do `crm.token`; os
+     * botões e o ligar() são do núcleo da extensão, que roda na página.
+     */
+    crm: crmPedido && {
+      get tipo() { return idAdaptador || (clienteCrm && clienteCrm.tipo) || null },
+      entrar: () => (!loginRapido ? Promise.resolve({ status: 'desligado' }) : clienteCrm ? entrarPeloCrm() : semToken('entrar')),
+      trocarToken: (t) => { if (!clienteCrm) throw new Error(MSG_SEM_TOKEN('trocarToken')); clienteCrm.trocarToken(t) },
+      podeEntrar: () => (clienteCrm ? clienteCrm.podeEntrar() : semToken('podeEntrar')),
+      status: () => (clienteCrm ? clienteCrm.status() : semToken('status')),
+      ativar: (d) => (clienteCrm ? clienteCrm.ativar(d) : semToken('ativar')),
+      acao: (n, d) => (clienteCrm ? clienteCrm.acao(n, d) : semToken('acao')),
+      /** Mostra ou esconde cada botão do núcleo: { whatsapp, convencional, logarCom }. */
+      botoes: (cfg) => { botoesCfg = { ...botoesCfg, ...(cfg || {}) }; pintarBotoesDoCrm() },
+      ligar: (tipo, opcoes) => ligarPeloCrm(tipo, opcoes),
+      botao: (el, tipo, opcoes) => botaoDoIntegrador(el, tipo, opcoes),
+    },
+
     destroy() {
+      destruido = true
+      if (chromeDoCrm) chromeDoCrm.desligar()
+      if (folhaDosBotoes) folhaDosBotoes.remove()
+      if (motorDoCrm) motorDoCrm.parar()
+      if (folhaDaMarcaNoCrm) folhaDaMarcaNoCrm.remove()
       clearTimeout(revealTimer)
       sessaoViva.parar()
       ramalWatcher?.parar()
@@ -554,6 +941,10 @@ export function createWidget(options) {
     }
   }
   marcarRecentes()
+  // O login rápido sai já: o webphone sobe na tela de login enquanto isso, e
+  // a sessão entra pela ponte quando chegar (a ponte guarda o comando até o
+  // ready). Com sessão injetada, quem integra já decidiu quem entra.
+  if (clienteCrm && loginRapido && !sessaoAtual) entrarPeloCrm()
   btnRecentes.addEventListener('click', () => api.toggleRecents())
   ovRecentes.addEventListener('click', () => api.toggleRecents())
 

@@ -15,9 +15,17 @@
 // funciona sem `allow=`, `localStorage` funciona, `document.baseURI` resolve
 // para a página pai e `@font-face` com URL absoluta do CDN carrega.
 
-import { cssDaMarca, trocasDeLink, nomeNosTextos } from './marca.js'
+import { cssDaMarca, marcaNaTela, nomeNosTextos } from './marca.js'
+import { motorDaMarca } from './marca-textos.js'
 
 const CDN = 'https://cdn.jsdelivr.net/npm'
+
+/** Texto que pode ir num <script> do srcdoc: ASCII puro e sem fechar a tag. */
+const paraScript = (t) => t
+  .replace(/[\u0080-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+  .replace(/<\//g, '<\\/')
+  .replace(/<!--/g, '<\\!--')
+const MOTOR = paraScript(motorDaMarca.toString())
 
 /** Base dos assets do host, travada na versão do próprio pacote. */
 export function hostBase(version, pkg = '@bcvoz/webphone') {
@@ -58,10 +66,9 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // quebrados ("atribu?do a este usu?rio"). Escapando para \uXXXX, o HTML fica
   // ASCII puro e o texto é reconstruído pelo parser de JSON, sem depender de
   // encoding em nenhum ponto do caminho.
-  const cfg = JSON.stringify({ parentOrigin, session: semRamal, version,
+  const cfg = JSON.stringify({ parentOrigin, session: semRamal, version, base: b,
     email: emailDeLogin, iceServers: iceServers || null,
-    marcaCss: cssDaMarca(marca) || null, marcaLinks: trocasDeLink(marca),
-    marcaNome: nomeNosTextos(marca) })
+    marcaCss: cssDaMarca(marca) || null, marcaNaTela: marcaNaTela(marca) })
     .replace(/[-￿]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
     .replace(/</g, '\\u003c')
 
@@ -75,13 +82,16 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
      RELATIVO (src="images/answer.png"), fora do public_path. Sem <base>,
      elas resolvem contra a página do integrador — o documento herda o
      baseURI do pai — e somem todas: logo, atender, desligar, mudo, hold,
-     transferir. Com <base>, resolvem contra o CDN. -->
+     transferir. Com <base>, resolvem contra o CDN.
+     NAO CONTE COM ELE: um site com base-uri 'self' na CSP o recusa (a Z-PRO
+     da Sevix). As imagens e o getURL usam window.__bcvozBase (abaixo e em
+     scripts/imagens.mjs); o <base> cobre so o que escapar disso. -->
 <base href="${b}">
 <link rel="stylesheet" href="${b}css/dark-theme.css">
 <link rel="stylesheet" href="${b}css/tema-claro.css">
 <link rel="stylesheet" href="${b}styles/theme-fixes.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #10131c; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #0f0f0f; overflow: hidden; }
   #app { height: 100%; }
 </style>
 <script>
@@ -93,6 +103,9 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // Versão do pacote: o chrome-shim a devolve em getManifest(), e é ela que
   // aparece no rodapé do login, em Ajustes e no heartbeat.
   window.__bcvozVersao = cfg.version;
+  // De onde vem os arquivos do webphone. As imagens e o getURL do shim somam
+  // isto em vez de confiar no <base>, que a CSP do site pode recusar.
+  window.__bcvozBase = cfg.base;
   // STUN/TURN do integrador. O guest-bridge le daqui ao envolver o
   // RTCPeerConnection: o JsSIP cria a conexao com iceServers vazio e
   // sem isto o webphone depende so dos candidatos que o navegador gera.
@@ -100,38 +113,22 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 
   // White-label: o CSS vem pronto do SDK (ver src/marca.js). Entra antes do
   // bundle para que o logotipo nunca chegue a piscar na tela.
+  // O id é o endereço do BCVoz.setBranding(), que troca esta folha no lugar.
   if (cfg.marcaCss) {
     try {
       var estilo = document.createElement('style');
+      estilo.id = 'bp-marca';
       estilo.textContent = cfg.marcaCss;
       document.head.appendChild(estilo);
     } catch (e) {}
   }
 
-  // Trocar o destino de um link exige o atributo; esconder nao. Por isso o
-  // observador so existe quando alguem pediu troca, e sai de cena assim que
-  // a tela de login some.
-  if (cfg.marcaLinks && cfg.marcaLinks.length) aplicarTrocasDeLink(cfg.marcaLinks);
-
-  function aplicarTrocasDeLink(trocas) {
-    var pendente = null;
-    function aplicar() {
-      pendente = null;
-      for (var i = 0; i < trocas.length; i++) {
-        var alvos = document.querySelectorAll('a[href*="' + trocas[i][0] + '"]');
-        for (var j = 0; j < alvos.length; j++) alvos[j].setAttribute('href', trocas[i][1]);
-      }
-    }
-    function agendar() {
-      // O Vue mexe no DOM a cada tecla digitada; sem juntar as mudancas, cada
-      // uma viraria uma varredura de seletor.
-      if (pendente === null) pendente = setTimeout(aplicar, 150);
-    }
-    aplicar();
-    if (window.MutationObserver) {
-      new window.MutationObserver(agendar).observe(document.documentElement,
-        { childList: true, subtree: true });
-    }
+  // Os textos que citam o BCVOZ e os links nossos: o motor da marca, o mesmo
+  // da pagina do CRM (src/marca-textos.js), instalado antes do bundle para a
+  // frase nunca aparecer com o nome de fabrica.
+  if (cfg.marcaNaTela && window.MutationObserver) {
+    window.__bcvozMarca = (${MOTOR})(window);
+    window.__bcvozMarca.trocar(cfg.marcaNaTela);
   }
   // Grava a sessão onde o bundle procura, ANTES dele avaliar, para já subir
   // autenticado em vez de piscar a tela de login.
@@ -248,26 +245,9 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <\/script>
 <script src="${b}js/bravophone-tema.js"><\/script>
 <script src="${b}shim/messages.js"><\/script>
-<script>
-(function () {
-  // A marca tambem mora nos textos: "Acesse seu webphone BCVOZ" fica logo
-  // abaixo do logotipo, e "Portal BCVOZ" no rodape. Trocar a imagem e deixar
-  // as frases seria meio caminho. O shim le daqui (chrome.i18n.getMessage),
-  // entao reescrever a tabela ANTES do bundle resolve tudo de uma vez.
-  var nome = ${JSON.stringify(nomeNosTextos(marca))};
-  if (nome === null || !window.__bpMessages) return;
-  var tabela = window.__bpMessages;
-  for (var k in tabela) {
-    var m = tabela[k] && tabela[k].message;
-    // Dominios como speedtest.bravophone.com ficam de fora de proposito: sao
-    // endereco, nao marca na tela.
-    if (typeof m !== 'string' || m.indexOf('BCV') < 0) continue;
-    tabela[k].message = m.replace(/BCVOZ|BCVoz/g, nome).replace(/[ ]{2,}/g, ' ').trim();
-  }
-})();
-<\/script>
 <script src="${b}shim/chrome-shim.js"><\/script>
 <script src="${b}js/libwebphone.js"><\/script>
+<script src="${b}js/bravophone-destino.js"><\/script>
 <script src="${b}js/bravophone-route-selector.js"><\/script>
 <!-- Antes dos demais: é para ele que todo módulo relata um 401. -->
 <script defer src="${b}js/bravophone-sessao.js"><\/script>
@@ -278,12 +258,26 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
 <script defer src="${b}js/bravophone-presenca.js"><\/script>
 <script defer src="${b}js/bravophone-aparelho.js"><\/script>
 <script defer src="${b}js/bravophone-audio.js"><\/script>
+<script defer src="${b}js/bravophone-trajeto.js"><\/script>
 <script defer src="${b}js/bravophone-qualidade.js"><\/script>
 <script defer src="${b}js/bravophone-ringback.js"><\/script>
 <script defer src="${b}js/bravophone-ping.js"><\/script>
 <script defer src="${b}js/bravophone-qualidade-envio.js"><\/script>
 <script defer src="${b}js/bravophone-janela.js"><\/script>
 <script defer src="${b}js/bravophone-contas.js"><\/script>
+<!-- As pecas de CRM da extensao (0.10.0): aplicar a sessao do login rapido,
+     o "Entrar com <CRM>" do login, o carregando com a logo e os cards
+     "Conectar". Na ordem do popup.html dela. -->
+<script defer src="${b}js/bravophone-entrada-externa.js"><\/script>
+<script defer src="${b}js/bravophone-saida-externa.js"><\/script>
+<script defer src="${b}js/bravophone-jurichat-loading.js"><\/script>
+<script defer src="${b}js/bravophone-crm-login.js"><\/script>
+<script defer src="${b}js/bravophone-jurichat-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-bravochat-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-fluxojuridico-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-zpro-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-leona-onboard.js"><\/script>
+<script defer src="${b}js/bravophone-datacrazy-onboard.js"><\/script>
 <script defer src="${b}popup.js"><\/script>
 <script defer src="${b}js/bravophone-sem-ramal.js"><\/script>
 <script defer src="${b}js/bravophone-reconectar.js"><\/script>

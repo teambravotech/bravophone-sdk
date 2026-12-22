@@ -16,7 +16,7 @@
  */
 
 /* ---------------------------------------------------------------------------
- * TEXTO INVISÍVEL — contraste medido contra #171b28 (--bp-panel)
+ * TEXTO INVISÍVEL — contraste medido contra --bp-panel
  * ------------------------------------------------------------------------- */
 
 /* 1.03:1 — literalmente ilegível. Aparece em títulos de modal. */
@@ -97,3 +97,32 @@ body > .fixed .text-gray-500 { color: var(--bp-text-dim) !important; }
    inline. A largura acompanha (width:auto no bundle). */
 #app .bcvoz-logo { height: 22px !important; }
 #app header .bcvoz-logo { height: 16px !important; }
+
+/* "Ligar pelos CRMs de chat" (Match/Aleatório) só vale nos botões que a
+   extensão põe nos CRMs. No SDK eles não existem, e o item não faria nada. */
+.bpc-modo, .bpc-modo-nota, .bpc-sep:has(+ .bpc-rot + .bpc-modo), .bpc-rot:has(+ .bpc-modo) { display: none !important; }
+
+/* ---------------------------------------------------------------------------
+ * TELA DE LIGAÇÃO — atender e recusar com o mesmo tamanho
+ * O bundle desenha atender com 56px e recusar com 60px, e pinta o atender de
+ * esmeralda (#10b981) em vez do verde do botão Ligar. A âncora é o rgb que o
+ * Vue serializa no style; o hex não casa no app de verdade.
+ * ------------------------------------------------------------------------- */
+#app .call-screen button[style*="16, 185, 129"] {
+  width: 60px !important;
+  height: 60px !important;
+  background: var(--bp-accent) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * TECLADO COM O AVISO DE "SEM RAMAL"
+ * O aviso empurra o app uns 58px para baixo, e a janela do SDK ainda perde 36px
+ * para a barra de título: o teclado encostava no número e no botão Ligar.
+ * ------------------------------------------------------------------------- */
+body.bp-sem-ramal #app .keypad > .grid {
+  grid-template-columns: repeat(3, 52px) !important;
+  grid-auto-rows: 52px !important;
+  column-gap: 36px !important;
+  row-gap: 6px !important;
+}
+body.bp-sem-ramal #app .keypad-btn { width: 52px !important; height: 52px !important; }

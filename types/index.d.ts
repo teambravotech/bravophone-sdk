@@ -44,44 +44,242 @@ export interface BCVozDevice {
   user?: string | null
 }
 
+/** Identificador de uma paleta sugerida. Ver `BCVoz.palettes`. */
+export type BCVozPaletteId =
+  | 'violet' | 'indigo' | 'blue' | 'teal'
+  | 'emerald' | 'amber' | 'crimson' | 'slate'
+
+/** Uma paleta sugerida, como `BCVoz.palettes` a devolve. */
+export interface BCVozPalette {
+  id: BCVozPaletteId
+  /** Nome para exibir numa tela de preferências (ex.: 'Oceano'). */
+  label: string
+  color: string
+  colorHover: string
+  surface: string
+  surfaceLight: string
+}
+
 /**
- * White-label: o que da marca BCVOZ aparece na tela de login.
+ * White-label: o que da marca BCVOZ aparece na tela, e o que entra no lugar.
  *
- * Só em `mode: 'srcdoc'` (o padrão) — é lá que o documento é do SDK. Nada
- * disto muda o que o webphone faz; muda o que ele mostra.
+ * Dois lugares, regras diferentes. `name`, `logo` e `links` vivem DENTRO do
+ * webphone (tela de login) e por isso só valem em `mode: 'srcdoc'` (o padrão).
+ * As cores e o `titleLogo` são da moldura — barra de título, aba de abertura,
+ * borda — que é do SDK nos dois modos.
+ *
+ * Nada disto muda o que o webphone faz; muda o que ele mostra.
  */
 export interface BCVozBranding {
   /**
-   * O nome do cliente, escrito no lugar do logotipo — e usado também no
-   * título da janela e nas frases da interface que citam a marca
-   * ("Acesse seu webphone BCVOZ" vira "Acesse seu webphone Acme").
+   * O nome do cliente. Entra em tudo que cita o BCVOZ: no lugar do logotipo,
+   * no título da janela, nas frases do webphone, no que o SDK põe na página do
+   * CRM, nas mensagens do servidor e no nome da chave de API que a primeira
+   * conexão cria no CRM.
    *
-   * `''` (ou `false`) quer dizer **nada**: o espaço do logotipo fica vazio, a
-   * barra fica sem título e a palavra some dos textos. Não passar a chave
-   * deixa tudo como está (BCVOZ).
+   * `''` (ou `false`) é **sem marca**: o nome some, e no meio de uma frase vira
+   * "webphone" ("Entrar no webphone"). Não passar a chave deixa tudo como está.
+   *
+   * Com `name`, os `links` que você não informar somem.
    *
    * Uma linha, até 40 caracteres. `logo` tem precedência no espaço da imagem;
    * `title` tem precedência na barra da janela.
    */
   name?: false | string
+  /** O artigo do nome: "Entrar no Acme" (`'o'`, o padrão) ou "na Acme Voz" (`'a'`). */
+  article?: 'o' | 'a'
   /**
-   * O logotipo acima do "Entrar". `false` tira; uma URL (`https:` ou
-   * `data:image/…`) põe a sua no lugar, limitada a 44px de altura.
+   * Frases escolhidas uma a uma. A chave é a frase inteira, com "BCVOZ" ou já
+   * com o seu nome: `{ 'Entrar no BCVOZ': 'Ligar pela Acme' }`.
+   */
+  texts?: Record<string, string>
+  /**
+   * O símbolo no botão "Entrar" e nos avisos que o SDK põe na página do CRM.
+   * Sem ele, vale o logo do cabeçalho (`headerLogo`, `titleLogo` ou `logo`);
+   * com `name` e sem nenhum, o espaço some. `https:` ou `data:image/…`.
+   */
+  icon?: false | string
+  /**
+   * O logotipo acima do "Entrar" — a marca inteira, que ali tem espaço.
+   * `false` tira; uma URL (`https:` ou `data:image/…`) põe a sua no lugar,
+   * limitada a 44px de altura (ou a `logoHeight`).
    */
   logo?: false | string
   /**
-   * Os três links do rodapé do login. `false` tira os três de uma vez;
-   * por chave, `false` tira aquele e uma URL troca o destino.
+   * A arte do `logo` para o tema claro. Sem ela, o `logo` serve aos dois — o
+   * que basta quando o desenho se lê nos dois fundos.
+   */
+  logoLight?: string
+  /** Altura máxima do `logo`, em px. Padrão: 44. */
+  logoHeight?: number
+  /**
+   * O logotipo da BARRA DE TÍTULO da janela: a versão compacta, lida a 16px de
+   * altura. Entra no lugar do texto.
    *
-   * - `signup`: "Criar conta" (portal do BCVOZ)
-   * - `support`: "Suporte" (grupo de WhatsApp do BCVOZ)
-   * - `portal`: "Portal BCVOZ"
+   * Não herda de `logo` de propósito: um logotipo por extenso espremido em
+   * 16px vira um borrão. São dois arquivos do mesmo manual de marca — o
+   * símbolo e o logotipo — e cada um entra pela sua chave.
+   *
+   * Vale nos dois modos: a barra é do SDK.
+   */
+  titleLogo?: string
+  /** A arte do `titleLogo` para o tema claro. Sem ela, vale o `titleLogo`. */
+  titleLogoLight?: string
+  /** Altura do `titleLogo`, em px. Padrão: 16; o máximo útil é 24. */
+  titleLogoHeight?: number
+  /**
+   * O logotipo do CABEÇALHO do webphone, depois do login: o espaço de 17px no
+   * alto da janela. Sem a barra do SDK (`frame: 'none'`, o padrão), é o lugar
+   * da marca enquanto a pessoa usa o webphone. `false` deixa o espaço vazio.
+   *
+   * Sem ele, o cabeçalho usa o `titleLogo` (a versão compacta); sem os dois, o
+   * `logo` da tela de login. Com `name` e sem imagem, o nome vai escrito.
+   * Só em `mode: 'srcdoc'`.
+   */
+  headerLogo?: string | false
+  /** A arte do `headerLogo` para o tema claro. Sem ela, vale o `headerLogo`. */
+  headerLogoLight?: string
+  /** Altura do `headerLogo`, em px. Padrão: 17 (o do webphone); máximo 24. */
+  headerLogoHeight?: number
+  /**
+   * Uma paleta sugerida, que define `color`, `colorHover`, `surface` e
+   * `surfaceLight` de uma vez — em combinações já conferidas de contraste.
+   * Ver `BCVoz.palettes`. Campo avulso informado à parte vence o da paleta.
+   */
+  palette?: BCVozPaletteId
+  /**
+   * A cor da marca na moldura: aba de abertura, badge de chamadas perdidas,
+   * realces. Hexadecimal (`#0f766e` ou `#0f7`).
+   *
+   * Não pinta o interior do webphone, que tem tema próprio, nem o botão verde
+   * de atender — verde ali quer dizer "atender", não "marca".
+   */
+  color?: string
+  /** A cor da aba sob o ponteiro. Padrão: o `color` 12% mais escuro. */
+  colorHover?: string
+  /**
+   * O fundo da moldura no tema escuro — barra de título e borda da janela.
+   * Texto, bordas e realces saem da luminância dela: uma superfície clara
+   * recebe texto escuro e continua legível.
+   */
+  surface?: string
+  /** O mesmo, no tema claro. */
+  surfaceLight?: string
+  /**
+   * Os links e contatos do BCVOZ, em qualquer tela. `false` tira todos; por
+   * chave, `false` tira aquele e uma URL troca o destino. **Com `name`, o que
+   * não for informado some.**
+   *
+   * - `signup`: "Criar conta"
+   * - `support`: "Suporte"
+   * - `portal`: o portal
+   * - `sales`: "Falar com vendas"
+   * - `speedtest`: teste de velocidade
+   * - `terms`: os termos do aceite da primeira conexão (sem ele, a frase fica sem link)
+   * - `status`, `help`: status e ajuda
    */
   links?: false | {
     signup?: false | string
     support?: false | string
     portal?: false | string
+    sales?: false | string
+    speedtest?: false | string
+    terms?: false | string
+    status?: false | string
+    help?: false | string
   }
+}
+
+/** Os CRMs com login rápido no servidor — os mesmos da extensão. */
+export type BCVozCrmTipo = 'jurichat' | 'bravochat' | 'fluxojuridico' | 'zpro' | 'datacrazy' | 'leona'
+
+/** Mostrar (true) ou esconder (false) cada botão que o núcleo põe no CRM. */
+export interface BCVozCrmBotoes {
+  /** "Ligar pelo WhatsApp", no cabeçalho da conversa. */
+  whatsapp?: boolean
+  /** "Ligar convencional", no cabeçalho da conversa. */
+  convencional?: boolean
+  /** O "Entrar no BCVOZ" flutuante, para quem ainda não entrou. */
+  logarCom?: boolean
+}
+
+/**
+ * O CRM em que o webphone está embutido.
+ *
+ * O SDK roda, na página, o código DA EXTENSÃO para aquele CRM — o núcleo
+ * (`js/crm/bp-crm-nucleo.js`) e o adaptador dele: a extensão já sabe onde fica o
+ * token da pessoa, a conversa aberta, o telefone, o canal e onde os botões
+ * entram. Daí vêm os botões no cabeçalho, o login rápido sem senha, a troca
+ * automática de usuário e o "Logar com", iguais aos da extensão.
+ *
+ * Só em `mode: 'srcdoc'` (o padrão): é o que deixa o webphone enxergar a sessão
+ * que o núcleo abre. Nos CRMs que acham o token pelos pedidos do app (BravoChat,
+ * DataCrazy, Juríchat), carregue o SDK cedo, no `<head>`.
+ */
+export interface BCVozCrm {
+  /** `'auto'` (padrão) reconhece o CRM pelo endereço; a Z-PRO, marca branca, se prova sozinha. */
+  tipo?: BCVozCrmTipo | 'auto'
+  /** Esconder botões do núcleo. Também a qualquer momento, por `BCVoz.crm.botoes()`. */
+  botoes?: BCVozCrmBotoes
+  /** `false` não roda o núcleo da extensão (fica só o login com `token`). */
+  adaptador?: boolean
+  /**
+   * O token da pessoa no CRM, para quem É o CRM e o tem em mãos. Soma o login
+   * com ele (`POST /api/pabx/crm/:tipo/login`) e libera as rotas do servidor em
+   * `BCVoz.crm` (podeEntrar, status, ativar…). Exige um `tipo` concreto.
+   */
+  token?: string
+  /** Só Z-PRO, com `token`: a origem da API (`https://api.cliente.com`). */
+  apiHost?: string
+  /** Só BravoChat, com `token`: a instância (`chat`, `chat2`…). Ausente = `chat`. */
+  instancia?: string
+  /** Só DataCrazy, com `token`: quem entra, quando o admin escolhe (`mais_de_um_usuario`). */
+  login?: string
+  /** Com `token`: um token NOVO do CRM, quando o SDK for renovar a sessão do BCVOZ. */
+  renovar?: () => Promise<string>
+}
+
+/** O CRM, pelo `BCVoz.crm`. */
+export interface BCVozCrmAPI {
+  /** O CRM em uso (o do adaptador, ou o `tipo` do token). */
+  readonly tipo: BCVozCrmTipo | null
+  /** Mostra (true) ou esconde (false) cada botão do núcleo. Vale na hora. */
+  botoes(botoes: BCVozCrmBotoes): void
+  /**
+   * Liga para a conversa aberta no CRM, pela regra do botão do núcleo: o número
+   * do canal da conversa, a escolha guardada, ou o menu. `trocar` abre o menu
+   * sempre (é o clique direito do botão). Rejeita sem conversa aberta, ou com o
+   * botão desligado (a empresa não tem número daquele tipo).
+   */
+  ligar(tipo: 'whatsapp' | 'convencional', opcoes?: { trocar?: boolean }): Promise<{ ok: true }>
+  /**
+   * Faz um botão SEU ligar como o nosso — o clique liga, o clique direito troca
+   * o número. Esconda o nosso com `botoes({ whatsapp: false })` e o menu de
+   * números abre embaixo do seu. Devolve a função que desfaz.
+   */
+  botao(elemento: Element | string, tipo: 'whatsapp' | 'convencional', opcoes?: { trocar?: boolean }): () => void
+  /**
+   * Com `crm.token`: refaz o login com o token. O resultado chega em `crm:status`.
+   * Com `quickLogin: false`, não entra e devolve `{ status: 'desligado' }`.
+   */
+  entrar(): Promise<{ status: string }>
+  /** Com `crm.token`: a pessoa trocou de conta no CRM. Não entra sozinho: chame `entrar()`. */
+  trocarToken(token: string): void
+  /** Com `crm.token`: `{ pode }`, sem abrir sessão. */
+  podeEntrar(): Promise<{ ok: boolean; pode: boolean }>
+  /** Com `crm.token`: `{ integrada, podeConectar }`. Precisa do webphone logado. */
+  status(): Promise<Record<string, unknown>>
+  /**
+   * Com `crm.token`: liga a integração da empresa (admin logado). O token da
+   * pessoa entra sozinho; `dados` leva a chave de API do CRM:
+   *   jurichat { apiKey } · bravochat { apiId, apiToken, tenantNome? } ·
+   *   fluxojuridico { apiToken, workspaceNome? } ·
+   *   zpro { apiId, apiToken, tenantNome?, marca?, appHost? } ·
+   *   datacrazy { apiKey } · leona { }
+   */
+  ativar(dados?: Record<string, unknown>): Promise<Record<string, unknown>>
+  /** Com `crm.token`. DataCrazy: `empresa`, `usuarios`. Leona: `empresa`, `equipe`, `vincular`. */
+  acao(nome: string, dados?: Record<string, unknown>): Promise<Record<string, unknown>>
 }
 
 export interface BCVozOptions {
@@ -108,9 +306,9 @@ export interface BCVozOptions {
    */
   hostBase?: string
   /**
-   * Base da API (ex.: `https://pabx.teambravotech.com`). Com ela, o SDK
+   * Base da API. Padrão: `https://pabx.teambravotech.com`. Por ela o SDK
    * acompanha o ramal do usuário: se um for atribuído ou trocado no painel,
-   * o webphone reage sem novo login. Sem ela, o estado é o do momento do
+   * o webphone reage sem novo login. Com `''`, o estado é o do momento do
    * login e só muda com outro login.
    */
   apiBase?: string
@@ -132,6 +330,20 @@ export interface BCVozOptions {
   refreshMargin?: number
   /** Segundos entre tentativas quando a renovação falha. Padrão: 30. Mínimo: 5. */
   refreshRetry?: number
+  /**
+   * Login rápido pelo CRM, como a extensão faz. Sem `session`, o SDK entra
+   * sozinho com o token da pessoa no CRM; sem `refreshSession`, renova por ele
+   * também. Com `session`, ele não faz login, mas `BCVoz.crm` e os botões valem.
+   */
+  crm?: BCVozCrmTipo | 'auto' | BCVozCrm
+  /**
+   * `false` desliga o login rápido do CRM: a pessoa entra com e-mail e senha.
+   * Some o "Entrar" da página do CRM e o "Entrar com" da tela de login, e param
+   * a entrada automática, a troca automática de usuário e o login com
+   * `crm.token`. Os botões de ligar e o cartão "Conectar" continuam.
+   * Padrão: `true`. Sem `crm` não há login rápido, com ou sem esta opção.
+   */
+  quickLogin?: boolean
   /**
    * Sessão do `/api/voxfree/login`, repassada inteira. É o caminho correto:
    * o webphone precisa de `sip` e `ramal` para registrar.
@@ -177,15 +389,14 @@ export interface BCVozOptions {
    */
   title?: string
   /**
-   * Moldura da janela. Padrão: `'none'`.
-   * - `'none'`: sem barra de título — a UI do webphone ocupa 100% da janela e o
-   *   arraste acontece pelo próprio app. Só um botão de fechar no hover.
-   * - `'bar'`: adiciona barra com título, indicador de estado, minimizar e fechar.
-   */
-  /**
-   * Moldura da janela. Padrão: `'bar'` — título, estado e controles visíveis.
-   * `'none'` preserva 100% da UI do webphone: sem barra, o arraste acontece
-   * pelo próprio app e só um botão de fechar aparece no hover.
+   * Moldura da janela. Padrão: `'none'` desde a 0.10.0 — a janela fica igual à
+   * da extensão.
+   * - `'none'`: sem barra de título. A UI do webphone ocupa 100% da janela, o
+   *   arraste acontece pelo próprio app, e os botões de Recentes e fechar
+   *   aparecem no hover. A marca fica no cabeçalho do webphone
+   *   (`branding.headerLogo`).
+   * - `'bar'`: a barra do SDK em cima, com título (ou `branding.titleLogo`),
+   *   indicador de estado, Recentes, minimizar e fechar. Era o padrão até a 0.9.
    */
   frame?: 'none' | 'bar'
   /**
@@ -250,7 +461,7 @@ export interface PhoneStatus {
   /** O app terminou de montar e aceita comandos. */
   ready: boolean
   inCall: boolean
-  /** Fase bruta do bundle (dialing, ringing, answered…), quando disponível. */
+  /** Fase bruta do bundle: idle, dialing, ringing (entrante) ou connected. */
   phase: string | null
   number: string | null
   incoming: boolean
@@ -281,8 +492,13 @@ export interface Geometry {
 }
 
 export interface BCVozEvents {
-  ready: { version: string }
+  /** O webphone montou e aceita comandos. A versão está em `BCVoz.version`. */
+  ready: { host: string }
+  /** Hoje só `ready` e `error` chegam. Para acompanhar a ligação, use `call:*`. */
   state: { state: 'connecting' | 'ready' | 'ringing' | 'incall' | 'error' }
+  /** Ligação chegando. A janela já abriu sozinha, e se restaurou se estava
+   *  minimizada; em `call:ended` ela volta a ser o que era. Até a 0.9.0 nenhum
+   *  evento `call:*` chegava ao site. */
   'call:incoming': CallInfo
   'call:dialing': CallInfo
   'call:answered': CallInfo
@@ -322,6 +538,18 @@ export interface BCVozEvents {
   'media:blocked': { reason: 'no_ice_candidates'; message: string }
   /** O painel de Recentes abriu ou fechou. */
   recents: { open: boolean }
+  /**
+   * O resultado do login rápido pelo CRM. `logado` traz `ramal` e `clienteId`;
+   * os outros status vêm como o servidor respondeu (`sem_usuario`,
+   * `integracao_inativa`, `email_em_uso`, `sem_empresa`, `fora_do_tenant`,
+   * `mais_de_um_usuario`…) e o webphone fica na tela de login. `erro` é falha de
+   * rede. Nunca traz token nem credencial SIP.
+   */
+  'crm:status': { tipo: BCVozCrmTipo; status: string; [k: string]: unknown }
+  /** O núcleo da extensão carregou na página: qual CRM e de qual versão da extensão. */
+  'crm:pronto': { tipo: BCVozCrmTipo; extensao: string | null }
+  /** Um botão do núcleo (ou `BCVoz.crm.ligar`) ligou: o telefone e o id da rota de saída. */
+  'crm:ligar': { tipo: string | null; telefone: string; rota: string | null }
 }
 
 export interface BCVozInstance {
@@ -344,6 +572,10 @@ export interface BCVozInstance {
   readonly recentsOpen: boolean
   readonly geometry: Geometry
   setAuth(session: BCVozSession): Promise<{ ok: true }>
+  /** Troca a marca com o webphone aberto. Ver `BCVozAPI.setBranding`. */
+  setBranding(branding: BCVozBranding): { ok: true }
+  /** As rotas do CRM do init, ou null sem `crm`. */
+  readonly crm: BCVozCrmAPI | null
   destroy(): void
 }
 
@@ -368,11 +600,14 @@ export interface BCVozAPI {
   call(number: string, meta?: Record<string, unknown>): Promise<{ ok: true }>
   hangup(): Promise<{ ok: true }>
   answer(): Promise<{ ok: true }>
-  /** Alterna o mudo. O bundle só expõe toggle — não aceita estado alvo. */
+  /** Alterna o mudo. O bundle só expõe toggle — não aceita estado alvo. Vale
+   *  desde que a ligação começa a chamar; numa recebida, só depois de atender. */
   mute(): Promise<{ ok: true }>
   /** Alterna a espera. Também é toggle, não set. */
   hold(): Promise<{ ok: true }>
   sendDTMF(tone: string): Promise<{ ok: true }>
+  /** Transfere para um ramal da lista, pelo número exato. Rejeita se ele estiver
+   *  offline, em ligação ou fora da lista. */
   transfer(to: string): Promise<{ ok: true }>
   getStatus(): Promise<PhoneStatus>
 
@@ -389,10 +624,22 @@ export interface BCVozAPI {
   getRoutes(): Promise<{ routes: BCVozRoute[]; selected: BCVozRoute | null; prefix: string }>
   /** Troca a provedora pela qual as próximas ligações saem. */
   setRoute(id: string): Promise<{ ok: true; selected: BCVozRoute | null; prefix: string }>
+  /** Entra ou troca de pessoa na hora, mesmo com o webphone na tela de login. */
   setAuth(session: BCVozSession | string): Promise<{ ok: true }>
+  /** Apaga a sessão. A tela aberta não volta sozinha ao login: use `destroy()`. */
   logout(): Promise<{ ok: true }>
+  /**
+   * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do
+   * `branding` do init. Substitui a marca inteira (o que não vier volta ao de
+   * fábrica). Logotipos, cores, textos, símbolo e links mudam na hora, no
+   * webphone e na página do CRM.
+   */
+  setBranding(branding: BCVozBranding): { ok: true }
   /** Informa (ou troca) o hostname/usuário enviados no REGISTER. */
   setDevice(info: BCVozDevice): Promise<{ ok: true; headers: number }>
+
+  /** As rotas do CRM do `init({ crm })`. Lança erro se o init não trouxe `crm`. */
+  readonly crm: BCVozCrmAPI
 
   on<K extends keyof BCVozEvents>(
     event: K,
@@ -404,6 +651,11 @@ export interface BCVozAPI {
   ): void
 
   destroy(): void
+  /**
+   * As paletas sugeridas para `branding.palette`, por id. Congelado — é
+   * sugestão nossa, não estado do integrador.
+   */
+  readonly palettes: Readonly<Record<BCVozPaletteId, BCVozPalette>>
   readonly version: string
 }
 

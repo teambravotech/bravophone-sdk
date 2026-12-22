@@ -115,6 +115,36 @@
     })
   }
 
+  // OUTRO DOCUMENTO DA MESMA ORIGEM GRAVOU (0.10.0). Nos CRMs, o núcleo da
+  // extensão roda na PÁGINA (host/crm/<id>.js, src/crm/pagina.js no SDK) e grava
+  // a sessão do login rápido nestas mesmas chaves — o iframe do srcdoc tem a
+  // origem da página, então é o mesmo localStorage. Mas o onChanged daqui só
+  // disparava para quem gravou AQUI, e o webphone não percebia a sessão nova:
+  // a pessoa entrava pelo CRM e o webphone continuava na tela de login. O
+  // evento `storage` do navegador é justamente o aviso de que outro documento
+  // da origem mudou uma chave.
+  function parseCru(raw) {
+    if (raw === null || raw === undefined) return undefined
+    try { return JSON.parse(raw) } catch (_) { return raw }
+  }
+  // Defensivo: há quem rode este shim numa janela sem eventos (os testes, o app
+  // nativo antigo); lá não existe outro documento para ouvir.
+  if (typeof window.addEventListener === 'function') window.addEventListener('storage', function (e) {
+    if (!e || !e.key || e.key.indexOf(PREFIX) !== 0) return
+    var resto = e.key.slice(PREFIX.length)
+    var i = resto.indexOf('.')
+    if (i <= 0) return
+    var area = resto.slice(0, i)
+    var key = resto.slice(i + 1)
+    var mudou = {}
+    var antes = parseCru(e.oldValue)
+    var depois = parseCru(e.newValue)
+    mudou[key] = {}
+    if (antes !== undefined) mudou[key].oldValue = antes
+    if (depois !== undefined) mudou[key].newValue = depois
+    fireStorage(mudou, area)
+  })
+
   function makeEvent(bucket) {
     return {
       addListener: function (fn) { if (bucket.indexOf(fn) === -1) bucket.push(fn) },
@@ -133,6 +163,23 @@
     }
   }
 
+  // Onde os arquivos do webphone estão. No srcdoc é o endereço que o SDK
+  // informa, e não o do documento: o <base> pode ter sido recusado pela CSP do
+  // site (`base-uri 'self'`), e o baseURI seria a página do cliente.
+  function baseDoHost() { return window.__bcvozBase || document.baseURI }
+
+  // A página do webphone, pelos dois nomes que ela tem: `popup.html` na extensão, `index.html` no pacote. Conta só a
+  // que fica na MESMA pasta deste host — link para fora continua abrindo aba.
+  function ehAPropriaJanela(url) {
+    if (!url) return false
+    try {
+      var alvo = new URL(String(url), baseDoHost())
+      var base = new URL('./', baseDoHost())
+      return alvo.origin === base.origin && /^(popup|index)\.html$/.test(alvo.pathname.slice(base.pathname.length))
+        && alvo.pathname.indexOf(base.pathname) === 0
+    } catch (e) { return false }
+  }
+
   var chromeShim = {
     storage: {
       sync: makeArea('sync'),
@@ -146,7 +193,7 @@
       // lastError sempre undefined: sem IPC, não há erro assíncrono de canal.
       lastError: undefined,
       getURL: function (path) {
-        return new URL(String(path).replace(/^\/+/, ''), document.baseURI).href
+        return new URL(String(path).replace(/^\/+/, ''), baseDoHost()).href
       },
       onMessage: makeEvent(listeners.message),
       sendMessage: function (a, b, c) {
@@ -179,9 +226,21 @@
 
     tabs: {
       // No embed não há abas: abrir link vira uma nova aba do browser mesmo.
+      //
+      // MENOS A PRÓPRIA JANELA DO WEBPHONE (12/12/2026). Quando chega uma ligação, o popup.js da extensão abre a
+      // janela dele em dois passos: `tabs.create({ url: getURL('popup.html') })` e depois `windows.create({ tabId })`.
+      // Aqui o primeiro passo abria uma ABA DE VERDADE no CDN — `.../host/popup.html`, que nem existe no pacote (o host
+      // é `index.html`) — e quem estava no painel via "Couldn't find the requested file /host/popup.html" e tinha de
+      // procurar onde a ligação tocava. No embed a janela já está aqui: é o widget. Então este pedido não abre nada e
+      // só avisa o host para mostrá-lo; o `windows.create` que vem em seguida faz o mesmo.
       create: function (props, cb) {
-        var win = window.open(props && props.url, '_blank', 'noopener,noreferrer')
-        return settle(cb, { id: Date.now(), url: props && props.url, window: win ? 1 : 0 })
+        var url = props && props.url
+        if (ehAPropriaJanela(url)) {
+          bridgeEmit('window:focus', {})
+          return settle(cb, { id: Date.now(), url: url, window: 1 })
+        }
+        var win = window.open(url, '_blank', 'noopener,noreferrer')
+        return settle(cb, { id: Date.now(), url: url, window: win ? 1 : 0 })
       },
       query: function (_q, cb) { return settle(cb, []) },
       sendMessage: function (_tabId, msg, cb) { return chromeShim.runtime.sendMessage(msg, cb) },

@@ -103,6 +103,27 @@ check('remove apaga a chave', apos.vxToken === undefined)
 check('runtime.getURL', chrome.runtime.getURL('images/logo.png')
   === 'https://webphone.bravophone.com/embed/images/logo.png')
 
+// A janela do webphone NÃO vira aba do navegador (12/12/2026): no CDN, `host/popup.html` nem existe.
+{
+  const abertos = []
+  const emitidos = []
+  win.open = (u) => { abertos.push(u); return {} }
+  win.__bpBridge = { emit: (n, p) => emitidos.push(n) }
+  let aba
+  chrome.tabs.create({ url: chrome.runtime.getURL('popup.html'), active: false }, (t) => { aba = t })
+  check('tabs.create da própria janela (popup.html) não abre aba', abertos.length === 0 && aba?.id)
+  check('e avisa o host para mostrar o widget', emitidos.includes('window:focus'))
+  chrome.tabs.create({ url: chrome.runtime.getURL('index.html') })
+  check('o mesmo para index.html, o nome no pacote', abertos.length === 0)
+  chrome.tabs.create({ url: 'https://exemplo.com/popup.html' })
+  check('popup.html de OUTRO site continua abrindo aba', abertos.length === 1)
+  chrome.tabs.create({ url: chrome.runtime.getURL('ajuda.html') })
+  check('outra página do host continua abrindo aba', abertos.length === 2)
+  chrome.windows.create({ tabId: 1, type: 'popup' })
+  check('windows.create avisa o host (window:create)', emitidos.includes('window:create'))
+  delete win.__bpBridge
+}
+
 // windows.getCurrent com callback na 1ª posição (assinatura usada no popup.js)
 let w
 chrome.windows.getCurrent({}, (r) => { w = r })
@@ -125,6 +146,31 @@ check('placeholder nomeado', chrome.i18n.getMessage('NOMEADO') === 'Olá Leonard
 check('$$ vira cifrão literal', chrome.i18n.getMessage('CIFRAO') === 'Custo: $5')
 check('mensagem vazia continua vazia', chrome.i18n.getMessage('VAZIO') === '')
 check('getUILanguage usa o locale carregado', chrome.i18n.getUILanguage() === 'pt-BR')
+
+// OUTRO DOCUMENTO GRAVOU (0.10.0): o núcleo dos CRMs roda na página e grava a
+// sessão do login rápido no mesmo localStorage. O onChanged daqui tem de
+// disparar — senão o webphone fica na tela de login com a sessão já gravada.
+console.log('\nchrome-shim — gravação de outro documento:')
+{
+  const ouvintes = {}
+  const win2 = {
+    localStorage, document: win.document, location: win.location, navigator: win.navigator,
+    __bpMessages: {}, __bpLocale: 'pt-BR', console, URL, Promise, Object, Array, Date, String, JSON, setTimeout,
+    addEventListener: (t, fn) => { ouvintes[t] = fn },
+  }
+  win2.window = win2
+  vm.createContext(win2)
+  vm.runInContext(readFileSync('host/shim/chrome-shim.js', 'utf8'), win2)
+  const vistos = []
+  win2.chrome.storage.onChanged.addListener((mudou, area) => vistos.push([area, mudou]))
+  check('ouve o evento storage', typeof ouvintes.storage === 'function')
+  ouvintes.storage({ key: 'bp.local.bravophoneEntradaExterna', oldValue: null, newValue: '{"origem":"zpro"}' })
+  check('vira onChanged na área certa, com o valor lido',
+    vistos.length === 1 && vistos[0][0] === 'local' && vistos[0][1].bravophoneEntradaExterna.newValue.origem === 'zpro')
+  ouvintes.storage({ key: 'outra.coisa', newValue: '1' })
+  ouvintes.storage({ key: null })
+  check('chave de fora (ou clear) não dispara', vistos.length === 1)
+}
 
 console.log(`\n${pass} passaram, ${fail} falharam`)
 process.exit(fail ? 1 : 0)

@@ -34,7 +34,7 @@ Detalhes em [Manter o cliente sempre atualizado](#manter-o-cliente-sempre-atuali
 Para travar numa versão (integração de terceiros, ou build com SRI):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.7.1/dist/bcvoz.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@bcvoz/webphone@0.10.0/dist/bcvoz.umd.js"></script>
 <script>BCVoz.init({ token: TOKEN_DO_USUARIO })</script>
 ```
 
@@ -151,8 +151,8 @@ Quatro caminhos, em ordem de recomendação:
 1. **Token do integrador (recomendado).** O backend do cliente emite um token de sessão
    e passa em `BCVoz.init({ token })`. O SDK entrega ao iframe pela ponte e o
    `guest-bridge` grava onde o bundle já procura (`vxToken`). Sem tela de login, sem
-   depender de cookie de terceiros, e é o modelo que Intercom/Twilio usam. Combina bem
-   com o fato de que [o `vxToken` é eterno](#) — só logout explícito o encerra.
+   depender de cookie de terceiros, e é o modelo que Intercom/Twilio usam. O
+   token vence: passe `refreshSession` (ver [Sessão](#a-sessão-que-o-webphone-espera)).
 2. **Login em popup window.** `window.open` para a origem do webphone (contexto
    *first-party*, sem partição), token volta por `postMessage`. Bom se não houver
    backend do lado do cliente.
@@ -372,13 +372,58 @@ Como o iframe tem origem fixa, essa lista não cresce com o número de clientes.
 
 ### 3. npm
 
+**Publique em dois passos.** O snippet recomendado no topo deste arquivo
+pergunta ao resolvedor do jsDelivr qual é a última versão e carrega o que vier
+— então `npm publish` direto no `latest` move **todo** integrador em cerca de
+cinco minutos, sem etapa intermediária e sem volta fácil. Separar a publicação
+da promoção dá as duas coisas: tempo para conferir, e um desfazer de um
+comando.
+
 ```bash
-npm publish --access public
+# 1. publica sem tocar em produção: a versão existe no CDN, latest não muda
+npm publish --tag next --access public
+
+# 2. confere o que o CDN está servindo de verdade
+npm run verifica:cdn
+
+# 3. promove — é este comando que move os integradores
+npm dist-tag add @bcvoz/webphone@<versão> latest --otp=<código>
+npm run purge
+```
+
+A conta tem 2FA: sem `--otp` o npm responde `EOTP` e manda abrir uma URL no
+navegador. O código é o do seu autenticador, e vale por poucos segundos —
+digite o comando inteiro antes de ler o código. Uma linha por comando, e não
+`a && b`: o PowerShell 5.1, que é o padrão do Windows, não tem `&&` e responde
+*"O token '&&' não é um separador de instruções válido"*.
+
+Deu errado depois de promover? O mesmo comando volta atrás, e produção só
+esteve na versão nova pelo tempo entre os dois:
+
+```bash
+npm dist-tag add @bcvoz/webphone@<versão anterior> latest --otp=<código>
+npm run purge
+```
+
+Quem travou a versão (`@bcvoz/webphone@0.9.0`) não é afetado por nenhum dos
+dois passos — nem pela publicação, nem pela promoção.
+
+**Antes do passo 1**, o `host/` tem de vir da extensão certa. O
+`prepublishOnly` roda `sync-from-extension` **sem argumento**, e ele pega a
+pasta ao lado como estiver — inclusive num branch de trabalho, com alterações
+não commitadas. Para publicar a partir de uma tag:
+
+```bash
+git -C ../bravophone-extension archive v2.6.45 | tar -x -C /tmp/ext
+node scripts/sync-from-extension.mjs --cdn /tmp/ext
+npm run build && npm test
+npm publish --tag next --access public --ignore-scripts   # os passos acima já foram feitos
+node scripts/purge-cdn.mjs                                # o que o postpublish faria
 ```
 
 Disponível em `cdn.jsdelivr.net/npm/@bcvoz/webphone` e `unpkg.com` logo após.
-Recomende aos integradores a versão travada — `@bcvoz/webphone@0.7` — para que
-um major não quebre a página deles.
+Recomende aos integradores a versão exata — `@bcvoz/webphone@0.10.0` —, não a
+faixa (`@0.10`), que fica até sete dias no cache do navegador.
 
 > **Pendente — descontinuar o pacote antigo.** O `@bravophone/webphone` ainda
 > não foi marcado como descontinuado. Rode isto **só depois** que
@@ -481,7 +526,7 @@ SDK uma função que busca uma sessão nova no seu backend (o mesmo lugar de ond
 veio a do `init`):
 
 ```js
-Bravophone.init({
+BCVoz.init({
   session,
   refreshSession: () => fetch('/me/webphone-session').then((r) => r.json()),
 })
@@ -496,6 +541,13 @@ metade do prazo do token) e `refreshRetry` (entre tentativas; mínimo 5).
 Para desligar a renovação, não passe `refreshSession`. Eventos:
 `session:renewed`, `session:expired` (não deu para renovar) e, sem
 `refreshSession`, `session:expiring` (chame `setAuth()` por conta própria).
+
+`setAuth(sessao)` entra na hora, sem recarregar a página, mesmo com o webphone
+já na tela de login. O nome da pessoa vem junto, e troca quando outra entra por
+cima. Até a 0.9.1 a sessão era gravada, mas a tela de login só saía ao recarregar.
+
+`logout()` apaga a sessão, mas a tela aberta não volta sozinha ao login. No
+botão de sair do seu sistema, chame também `destroy()`.
 
 Sem renovação possível, o webphone não fica logado sem direito a nada: ele
 avisa a pessoa ("Você foi desconectado") e, no OK, volta para a tela de login —
@@ -562,6 +614,125 @@ token — então o acompanhamento de ramal do `apiBase` fica de fora. O aviso de
 "sem ramal" continua correto, porque quem o decide é o próprio host, olhando o
 estado do app. Os eventos de janela e de chamada funcionam normalmente.
 
+### Dentro de um CRM: o código da própria extensão
+
+Nos seis CRMs que a extensão atende (Juríchat, BravoChat, Fluxo Jurídico,
+Z-PRO, DataCrazy, Leona), o SDK roda **o código da extensão**, sem reescrever
+nada: o núcleo (`js/crm/bp-crm-nucleo.js`) e o adaptador de cada CRM. A extensão
+já sabe, em cada um, onde fica o token da pessoa, quem está logado, qual
+conversa está aberta, o telefone, o canal e onde os botões entram.
+
+```js
+BCVoz.init({ crm: 'auto' })   // reconhece o CRM pelo endereço
+```
+
+Daí vem o mesmo que a extensão faz:
+
+- os botões **"Ligar pelo WhatsApp"** e **"Ligar convencional"** no cabeçalho
+  da conversa, com as classes do app, escolhendo o número de saída pelo canal da
+  conversa (ou o menu);
+- o **login rápido**, sem senha, e a **troca automática** quando outra pessoa
+  entra no CRM;
+- o **"Entrar no BCVOZ"** flutuante e os cards **"Conectar"** dentro do webphone;
+- o carregando com a logo do CRM e o "Entrar com <CRM>" na tela de login.
+
+Cada empresa precisa de uma **primeira conexão**, feita uma vez por um
+administrador: é ela que cria a chave de API e ativa a integração. O passo a
+passo está em [Na revenda](#na-revenda-a-primeira-conexão-de-cada-cliente).
+
+**Desligar botões, por código** — no init ou a qualquer momento:
+
+```js
+BCVoz.init({ crm: { tipo: 'auto', botoes: { whatsapp: false } } })
+BCVoz.crm.botoes({ whatsapp: true, convencional: false, logarCom: false })
+```
+
+**Desligar o login rápido** — a pessoa entra só com e-mail e senha:
+
+```js
+BCVoz.init({ crm: 'auto', quickLogin: false })
+```
+
+| Com `quickLogin: false` | |
+|---|---|
+| "Entrar no BCVOZ" na página do CRM | some |
+| "Entrar com <CRM>" na tela de login | some |
+| Entrada e troca automáticas de usuário | desligadas, sem aviso na tela |
+| Login com `crm.token` e `BCVoz.crm.entrar()` | desligados; `entrar()` devolve `{ status: 'desligado' }` |
+| Login com e-mail e senha, `session` e `refreshSession` | continuam |
+| Botões de ligar e registro das ligações | continuam |
+| Cartão "Conectar" | continua: é ele que ativa o registro das ligações no CRM |
+
+O padrão é `true`. Quem já estava logado continua até sair ou a sessão vencer.
+`botoes.logarCom: false` é outra coisa: esconde só o botão da página, e o login
+rápido continua funcionando.
+
+**O CRM não é um dos seis?** Então não passe `crm`. Sem ele não há login rápido
+nem os botões na conversa: a pessoa entra com e-mail e senha, e o seu botão liga
+com `BCVoz.call()`:
+
+```js
+BCVoz.init({ quickLogin: false })          // sem crm; o quickLogin deixa a intenção escrita
+BCVoz.call('5511999999999', { name: 'Maria' })
+```
+
+**Um botão seu que liga** — pela mesma regra do nosso (número do canal, menu,
+clique direito para trocar):
+
+```js
+BCVoz.crm.botoes({ whatsapp: false })              // esconde o nosso
+BCVoz.crm.botao('#meu-botao-whatsapp', 'whatsapp') // o seu passa a ligar
+await BCVoz.crm.ligar('convencional')              // ou direto, por código
+```
+
+O botão escondido continua na página, invisível: é ele que o `ligar()`
+aciona, e o menu de números abre embaixo do **seu** botão. `ligar()` rejeita
+sem conversa aberta, ou quando a empresa não tem número daquele tipo.
+
+**Como funciona.** A sincronização (`npm run sync`) monta `host/crm/<crm>.js`
+com os arquivos da extensão, na ordem do manifest dela e byte a byte (menos o
+nome da chave de API, que segue a marca — ver [White-label](#white-label-tirar-a-marca-bcvoz-da-tela)); o SDK
+carrega o do CRM da página. O que eles pediriam ao Chrome, o SDK responde
+(`src/crm/pagina.js`): o armazenamento é o mesmo `localStorage` do webphone, então
+a sessão do login rápido chega a ele como na extensão; "ligar" e "lista de
+números" vão pela ponte com o webphone. `smoke-crm-sync` confere a montagem
+contra a extensão, e `examples/crm-zpro.html` é uma Z-PRO de mentira em que o
+núcleo roda de verdade.
+
+**Limites:**
+
+- **Só em `mode: 'srcdoc'`** (o padrão): no hospedado o webphone é de outra
+  origem e não enxerga a sessão.
+- **Carregue o SDK cedo**, no `<head>`, no BravoChat, na DataCrazy e no
+  Juríchat: o script deles pega o token nos pedidos do app. Carregado tarde, pega
+  do pedido seguinte.
+- **CSP do CRM:** `script-src` precisa liberar o CDN do SDK, como o srcdoc já pede.
+  Um `base-uri 'self'` (a Z-PRO da Sevix tem) não atrapalha: as imagens levam o
+  endereço completo (`scripts/imagens.mjs`; `smoke-csp` confere).
+- **Com a extensão instalada** no mesmo navegador, as duas põem os botões; use
+  uma ou outra.
+- O status de cada aparelho na Wavoip é pedido como a extensão pede. Se o
+  navegador barrar, os botões escolhem como a extensão escolhe quando a consulta
+  falha.
+
+**Quem É o CRM** e tem o token da pessoa em mãos pode somá-lo:
+`crm: { tipo: 'zpro', token, apiHost }`. O SDK entra com ele na hora (o
+resultado chega em `crm:status`) e libera as rotas do servidor em `BCVoz.crm`:
+
+| `tipo` | extras do token | `ativar(dados)` |
+| --- | --- | --- |
+| `jurichat` | — | `{ apiKey }` |
+| `bravochat` | `instancia` | `{ apiId, apiToken, tenantNome? }` |
+| `fluxojuridico` | — | `{ apiToken, workspaceNome? }` |
+| `zpro` | **`apiHost`** | `{ apiId, apiToken, tenantNome?, marca?, appHost? }` |
+| `datacrazy` | `login` | `{ apiKey }` |
+| `leona` | — | `{}` |
+
+`BCVoz.crm.podeEntrar()`, `.status()`, `.ativar(dados)` (o token da pessoa entra
+sozinho), `.acao(nome, dados)` (DataCrazy: `empresa`, `usuarios`; Leona:
+`empresa`, `equipe`, `vincular`), `.trocarToken(t)` e `.entrar()`. Sem
+`refreshSession`, a renovação também vai pelo token (`crm.renovar` dá um novo).
+
 ### Sem iframe: `window.BCVozHost` (o app móvel)
 
 Quem empacota `host/` e **é** o webphone — o app móvel (Capacitor) — não tem
@@ -612,16 +783,20 @@ arraste continuam desligados, como sempre estiveram no host standalone.
 | `token` | `string` | — | Token de sessão emitido pelo seu backend |
 | `email` | `string` | — | Sem sessão: a tela de login do webphone sobe com este e-mail — ver acima |
 | `iceServers` | `RTCIceServer[]` | — | STUN/TURN da negociação de mídia — ver abaixo |
-| `branding` | `object` | — | Tira (ou troca) o logotipo e os links do BCVOZ no login — ver abaixo |
+| `branding` | `object` | — | A sua marca no lugar da nossa: nome, textos, logotipos, símbolo, links e cor — ver abaixo |
 | `mode` | `'srcdoc' \| 'hosted'` | `'srcdoc'` | Como o webphone é carregado — ver abaixo |
 | `hostUrl` | `string` | `https://webphone.bravophone.com/` | Origem do webphone (só no modo `hosted`) |
 | `position` | `string` | `'bottom-right'` | Canto inicial |
+| `hostBase` | `string` | CDN desta versão | De onde vêm os arquivos (só em `srcdoc`). Termina em `/` |
 | `open` | `boolean` | `false` | Abrir já visível |
 | `launcher` | `boolean` | `true` | Exibir a aba lateral de abertura |
 | `launcherSide` | `'right' \| 'left'` | `'right'` | Lado em que a aba fica colada |
+| `launcherIcon` | `'phone-waves' \| 'waveform' \| 'headset' \| 'chat-phone'` | `'phone-waves'` | Desenho da aba |
 | `frame` | `'none' \| 'bar'` | `'none'` | Moldura da janela — ver abaixo |
 | `dockTop` | `'max' \| 'top-half'` | `'max'` | O que arrastar até a borda superior faz |
 | `resizable` | `boolean` | `false` | Travado em 380×640 por padrão; `true` libera alças e encaixe |
+| `crm` | `string \| object` | — | O CRM da página (`'auto'` reconhece): botões na conversa e login rápido — ver acima |
+| `quickLogin` | `boolean` | `true` | `false` desliga o login rápido do CRM: só e-mail e senha — ver acima |
 | `recents` | `boolean` | `true` | Botão que abre o painel de Recentes (largura 660) |
 | `title` | `string` | `'BCVOZ'` | Texto da barra (só com `frame: 'bar'`) |
 | `device` | `{ hostname?, user? }` | — | Identifica a máquina no REGISTER (`X-Bravo-Device-*`) — ver abaixo |
@@ -644,6 +819,10 @@ conteúdo. Recolher para o launcher faz o papel de minimizar.
 Use `frame: 'bar'` se preferir a barra com título, indicador de estado e controles.
 
 ### Métodos
+
+**CRM** — `BCVoz.crm.botoes({ whatsapp, convencional, logarCom })` · `.ligar(tipo)` ·
+`.botao(elemento, tipo)` · e, com `crm.token`, `.podeEntrar()` · `.status()` · `.ativar(dados)` ·
+`.acao(nome, dados)` · `.trocarToken(t)` · `.entrar()`. Ver "Dentro de um CRM".
 
 **Janela** — `show()` · `hide()` · `toggle()` · `toggleRecents(open?)` · `minimize(force?)` · `move(x, y)` ·
 `resize(w, h)` · `dock(zone)` · `destroy()` · `isOpen` · `geometry`
@@ -781,8 +960,16 @@ O encaixe persiste entre sessões e é **recalculado para a viewport atual** ao 
 — uma janela docada ontem numa tela larga não volta com a geometria de ontem.
 
 **Telefonia** — todos retornam `Promise`:
-`call(number, meta?)` · `hangup()` · `answer()` · `mute(on?)` · `hold(on?)` ·
-`sendDTMF(tone)` · `transfer(to)` · `getStatus()` · `setAuth(token)` · `logout()`
+`call(number, meta?)` · `hangup()` · `answer()` · `mute()` · `hold()` ·
+`sendDTMF(tone)` · `transfer(to)` · `getStatus()` · `setAuth(sessao)` · `logout()`
+
+`mute()` e `hold()` alternam: não aceitam `true`/`false`. Desde a 0.10.0 dá para
+entrar no mudo enquanto a ligação ainda chama, e ele continua valendo quando
+atendem. Numa ligação recebida, só depois de atender.
+
+**O que a pessoa vê na ligação** (0.10.0): ao ligar, por qual número a ligação sai
+e para quem vai; ao receber, por qual número da empresa ela entrou, quando a
+central informa. Os Recentes somem durante a ligação e voltam ao desligar.
 
 ### Eventos
 
@@ -793,83 +980,237 @@ off()  // remove o listener
 
 `ready` · `state` · `call:dialing` · `call:incoming` · `call:answered` ·
 `call:ended` · `media:blocked` · `resize` · `reveal` · `open` · `close` ·
-`error`. Use `'*'` para receber todos como `{ event, payload }`.
+`error` · `extension` (o ramal mudou de estado; `reason` diz por quê) · `recents` ·
+`session:renewed` · `session:expiring` · `session:expired` · `crm:pronto` (o núcleo da extensão carregou) · `crm:status` (o
+resultado do login com `crm.token`) · `crm:ligar` (um botão do CRM ligou, e por
+qual rota). Use `'*'` para receber todos como
+`{ event, payload }`.
 
 Uma chamada que não completa chega como `call:ended`: o estado do bundle não
 distingue desligar de falhar.
 
+**Ligação que chega abre o webphone sozinho, e ele se recolhe quando ela
+termina** — fechado, abre e depois fecha; minimizado, volta ao tamanho normal e
+depois minimiza. Se a pessoa já estava com ele aberto, ou mexeu na janela durante
+a conversa, fica como ela deixou. Nas versões até a 0.9.0 nenhum evento `call:*` saía (o
+telefone parado contava como "em ligação"), então o `call:incoming` que o seu
+código já escuta começa a chegar a partir da 0.9.1. O SDK não traz a aba do
+navegador para a frente: se a pessoa estiver em outra aba, use o evento para
+avisá-la.
+
 ### White-label: tirar a marca BCVOZ da tela
 
-Quem revende o webphone dentro do próprio produto não quer o logotipo de outra
-empresa na tela de login — nem um "Suporte" que manda o cliente dele para um
-grupo de WhatsApp que não é o dele. `branding` resolve os dois:
+Quem revende o webphone dentro do próprio produto não quer o nome de outra
+empresa na tela, nem um "Suporte" que leva o cliente dele para outro lugar.
+`branding` troca **tudo que cita o BCVOZ**, no webphone e no que o SDK põe na
+página do CRM:
 
 ```js
 BCVoz.init({
+  crm: 'auto',
   branding: {
-    name: 'Acme Telecom',  // escrito no lugar do logotipo
-    links: false,          // tira "Criar conta", "Suporte" e "Portal BCVOZ"
-  },
-})
-```
-
-**`name` é o atalho que cobre a marca inteira.** Ele entra no lugar do
-logotipo, vira o título da barra da janela e substitui a palavra "BCVOZ" nas
-frases da interface — "Acesse seu webphone BCVOZ", logo abaixo do logotipo,
-vira "Acesse seu webphone Acme Telecom". Trocar a imagem e deixar a frase
-seria meio caminho.
-
-**`name: ''` quer dizer nada**, e nada é o que aparece: espaço do logotipo
-vazio, barra sem título (nem elemento vazio ocupando o flex) e a palavra fora
-dos textos — "Acesse seu webphone", e só. Não passar a chave deixa tudo como
-está.
-
-```js
-BCVoz.init({ branding: { name: '', links: false } })   // tela sem marca nenhuma
-```
-
-Uma imagem no lugar do nome:
-
-```js
-BCVoz.init({
-  branding: {
-    logo: false,          // ou 'https://cliente.com/marca.svg'
-    links: false,
-  },
-})
-```
-
-`logo` tem precedência sobre `name` no espaço da imagem — o nome continua
-valendo no título e nos textos. E `title`, se você passar, tem precedência na
-barra da janela.
-
-Por item, `false` tira e uma URL troca o destino:
-
-```js
-BCVoz.init({
-  branding: {
-    logo: 'data:image/svg+xml;base64,…',
+    name: 'Acme Voz',
+    article: 'a',                                   // "Entrar na Acme Voz"; o padrão é 'o'
+    logo: 'https://cdn.acme.com/logotipo.svg',      // tela de login
+    headerLogo: 'https://cdn.acme.com/simbolo.svg', // cabeçalho, depois do login
+    icon: 'https://cdn.acme.com/simbolo.svg',       // botão "Entrar" e avisos no CRM
+    palette: 'teal',
     links: {
-      signup: false,                            // "Criar conta"
-      support: 'https://wa.me/5511999999999',   // seu canal de suporte
-      portal: false,                            // "Portal BCVOZ"
+      support: 'https://wa.me/5511999999999',
+      terms: 'https://acme.com/termos',
     },
   },
 })
 ```
 
-`logo` aceita `https:` ou `data:image/…` e é limitado a 44px de altura; os
-links aceitam `https:`, `mailto:` e `tel:`. URL fora disso é ignorada com aviso
-no console — vale como cerca contra erro de digitação, não como segurança: a
-página é sua.
+**Só o `name` já cobre os textos**: login, cartões, avisos, dicas dos botões,
+título da janela e as mensagens que chegam do servidor. A chave de API que a
+primeira conexão cria no CRM também leva esse nome.
 
-Como funciona, e o que isso implica: esconder é CSS no documento do `srcdoc`,
-aplicado **antes** de o bundle avaliar, então o logotipo não chega a piscar.
-Os seletores são os que não mudam entre builds — a classe `bcvoz-logo` e o
-domínio de cada link —, e há teste que falha se a extensão mexer neles. Trocar
-o destino de um link exige mexer no atributo, e só nesse caso um observador
-entra em cena. **Só em `mode: 'srcdoc'`** (o padrão): no hospedado o documento
-é de outra origem e o SDK não alcança o CSS dele.
+**`name: ''` é sem marca nenhuma**: some onde ela é só um nome, e vira
+"webphone" no meio da frase ("Entrar no webphone"). A chave de API se chama
+"Webphone". Não passar `name` deixa tudo como está.
+
+| chave | o que faz |
+|---|---|
+| `name` | o nome da marca (uma linha, até 40 caracteres) |
+| `article` | `'o'` (padrão) ou `'a'`: "no Acme" / "na Acme Voz" |
+| `icon` | o símbolo no botão "Entrar" e nos avisos do CRM. Sem ele, vale o logo do cabeçalho (`headerLogo`, `titleLogo` ou `logo`); sem nenhum, o espaço some |
+| `texts` | uma frase específica: `{ 'Entrar no BCVOZ': 'Ligar pela Acme' }`. A chave é a frase inteira, com "BCVOZ" ou já com o seu nome |
+| `links` | para onde levam os links (abaixo) |
+
+#### Os links
+
+| chave | onde aparece |
+|---|---|
+| `signup` | "Criar conta", no login e nos avisos do CRM |
+| `support` | "Suporte", no login, no menu e nas mensagens de erro |
+| `portal` | o portal, no login, no histórico e no menu |
+| `sales` | "Falar com vendas", no menu |
+| `speedtest` | teste de velocidade, no aviso de internet lenta |
+| `terms` | "termos de uso", no aceite da primeira conexão |
+| `status`, `help` | página de status e ajuda (esta versão do webphone ainda não mostra) |
+
+Uma URL troca o destino e `false` tira. **Com `name`, o link que você não
+informar some**, em vez de levar o seu cliente para nós; `links: false` tira
+todos. Só os termos ficam na frase, sem o link: informe `links.terms`, para a
+pessoa poder ler o que aceita. Aceitam `https:`, `mailto:` e `tel:`; fora disso,
+o link é ignorado com aviso no console.
+
+> **Mudou na 0.10.0.** Antes, com `name` e sem `links`, os links do login
+> continuavam sendo os nossos.
+
+#### Na revenda: a primeira conexão de cada cliente
+
+Com o SDK no CRM (`crm: 'auto'`) e a sua marca no `branding`, falta **um passo
+por empresa cliente, uma vez só**: a primeira conexão. É ela que cria a chave de
+API no CRM do cliente e **ativa a integração**. Antes dela não há login rápido,
+nem registro das ligações na conversa.
+
+1. **Configure o `branding.name` antes.** A chave nasce com esse nome, e trocar
+   a marca depois não renomeia a chave que já existe.
+2. Entre no **CRM do cliente** com um usuário **administrador** de lá (na Leona,
+   o dono ou um administrador).
+3. Abra o webphone e entre com **e-mail e senha** de um usuário com perfil
+   **Cliente** ou **Administrador** da empresa **desse cliente**. O login rápido
+   ainda não funciona aqui, e a conta da revenda não serve: o cartão não aparece.
+4. No cartão **"Conectar"**, aceite os termos e clique em **Conectar**. O SDK
+   cria a chave, entrega ao servidor e a integração fica ativa. Ninguém copia
+   nem cola chave.
+5. Pronto: o cartão some para a empresa inteira. Cada pessoa que abrir o CRM
+   entra no webphone sozinha, sem senha e sem aceite; quem ainda não tem usuário
+   ganha um (perfil Atendente), com ramal, na primeira entrada.
+
+**Cadastre a empresa no BCVOZ com um e-mail da revenda, não com o do cliente.**
+Administrador do BCVOZ entra com e-mail e senha, por segurança: se o e-mail do
+cliente já for o do administrador, ele não terá o login rápido (a não ser que
+ele mesmo faça a primeira conexão).
+
+| CRM | O que a primeira conexão faz |
+|---|---|
+| Juríchat, BravoChat, Fluxo Jurídico | cria a chave de API com o seu nome |
+| Z-PRO (e as marcas dela) | cria uma "API / Serviço externo" com o seu nome; precisa de um WhatsApp conectado |
+| DataCrazy | cria a chave de API; a DataCrazy manda um **código por e-mail**, que a pessoa digita na hora |
+| Leona | não tem chave: só confere o administrador e ativa |
+
+O cartão não apareceu? Ou a empresa já está ligada, ou um dos dois usuários (o
+do CRM ou o do webphone) não é administrador.
+
+#### O que o SDK não alcança
+
+- Os endereços na aba Rede e no código da página (`pabx.teambravotech.com`,
+  `@bcvoz/webphone`, `window.BCVoz`) e as mensagens do console.
+- Os e-mails do servidor (convite, senha) e as páginas que um link abrir.
+- Em `mode: 'hosted'`, tudo de dentro do webphone: só valem as cores e o
+  `titleLogo`.
+- **CSP do CRM:** as imagens da sua marca carregam na página dele. Se o
+  `img-src` não liberar o seu domínio, use `data:image/…`.
+- Dentro do webphone, um contato que tenha "BCVOZ" no nome aparece com o seu
+  nome. Na página do CRM isso não acontece: lá só os elementos do SDK mudam.
+
+#### Três lugares para a logo: o login, o cabeçalho e a barra
+
+Desde a 0.10.0 a janela abre **sem a barra do SDK**, igual à da extensão
+(`frame: 'none'`; `frame: 'bar'` devolve a barra). Então, depois do login, a
+marca mora no **cabeçalho do webphone**, um espaço de 17px no alto:
+
+```js
+BCVoz.init({
+  branding: {
+    logo:       'https://cdn.acme.com/logotipo.svg', // tela de login: a marca inteira
+    headerLogo: 'https://cdn.acme.com/simbolo.svg',  // cabeçalho, depois do login
+  },
+})
+```
+
+| chave | onde | padrão |
+|---|---|---|
+| `logo` · `logoLight` · `logoHeight` | tela de login, acima do "Entrar" | 44px (teto) |
+| `headerLogo` · `headerLogoLight` · `headerLogoHeight` | cabeçalho do webphone, depois do login | 17px |
+| `titleLogo` · `titleLogoLight` · `titleLogoHeight` | barra de título, com `frame: 'bar'` | 16px |
+
+Sem `headerLogo`, o cabeçalho usa o `titleLogo` (a versão compacta da marca);
+sem os dois, o `logo` do login. `headerLogo: false` deixa o espaço vazio. Com
+`name` e sem imagem, o nome vai escrito no login **e** no cabeçalho.
+
+#### Trocar a marca por código, com o webphone aberto
+
+```js
+BCVoz.setBranding({ headerLogo: 'https://cdn.acme.com/simbolo-natal.svg', palette: 'teal' })
+```
+
+O mesmo objeto do `branding`, e ele **substitui** a marca inteira: o que não
+vier volta ao de fábrica. Logotipos, cores, textos, símbolo e links mudam na
+hora, no webphone e na página do CRM, sem recarregar — uma ligação em curso não
+cai. No `mode: 'hosted'` só a moldura (cores e `titleLogo`) muda, como no init.
+
+#### Dois logotipos: o da tela e o da barra
+
+A barra de título da janela tem 36px de altura e lê o logotipo a 16px. Um
+logotipo por extenso ali vira um borrão — então são **dois arquivos do mesmo
+manual de marca**, cada um pela sua chave:
+
+```js
+BCVoz.init({
+  branding: {
+    logo:      'https://cdn.acme.com/logotipo.svg',  // tela de login: a marca inteira
+    titleLogo: 'https://cdn.acme.com/simbolo.svg',   // barra de título: o símbolo
+  },
+})
+```
+
+| chave | onde | padrão |
+|---|---|---|
+| `logo` · `logoLight` · `logoHeight` | tela de login, acima do "Entrar" | 44px |
+| `titleLogo` · `titleLogoLight` · `titleLogoHeight` | barra de título da janela | 16px |
+
+`titleLogo` **não** herda de `logo`, de propósito: a barra fica com o texto
+até você mandar um símbolo para lá. As versões `*Light` são a arte para o tema
+claro; sem elas, a mesma arte serve aos dois temas — e a herança é por par,
+nunca cruzada, para o logotipo inteiro não acabar na barra de 16px só no tema
+claro.
+
+#### A cor da marca
+
+`palette` troca a cor da moldura — aba de abertura, barra de título, borda,
+badge, realces — em combinações já conferidas de contraste:
+
+```js
+BCVoz.init({ branding: { palette: 'teal' } })
+```
+
+| id | | id | |
+|---|---|---|---|
+| `violet` | Violeta (BCVOZ, o padrão) | `emerald` | Esmeralda |
+| `indigo` | Índigo | `amber` | Âmbar |
+| `blue` | Azul | `crimson` | Carmim |
+| `teal` | Oceano | `slate` | Grafite |
+
+A lista sai em `BCVoz.palettes`, com `label` — quem monta um seletor de marca
+itera nela em vez de repetir os hexadecimais. Cada sugestão passa, em teste,
+pelo mínimo do WCAG nos dois temas: 3:1 do ícone branco sobre a aba e 4.5:1 do
+texto sobre a barra.
+
+Campo avulso vence o da paleta: `{ palette: 'teal', color: '#047857' }`
+funciona. São quatro, todos em hexadecimal — `color`, `colorHover`, `surface`
+(a moldura no tema escuro) e `surfaceLight` (no claro). Texto, bordas e
+realces saem da **luminância** da superfície: uma cor clara no tema escuro
+recebe texto escuro e continua legível.
+
+O que a paleta **não** pinta: o interior do webphone, que tem tema próprio
+auditado nos dois modos, e o botão verde de atender — verde ali quer dizer
+"atender", não "marca".
+
+**Como funciona.** Os logotipos são CSS no documento do `srcdoc`, aplicado
+**antes** de o bundle avaliar, então o nosso não chega a piscar. Os textos e os
+links são trocados na tela, no momento em que nascem (`src/marca-textos.js`):
+um observador guarda o original de cada um, e é por isso que o `setBranding()`
+troca e desfaz sem recarregar. Na página do CRM ele só olha os elementos do SDK
+(`id="_bp…"`); campo de digitação nunca é tocado. `smoke-marca-textos` passa
+**toda frase da extensão que cita o BCVOZ** pela troca e reprova se sobrar uma.
+
+O nome da chave de API é o único ponto em que `host/crm/` difere da extensão:
+`scripts/nome-da-chave.mjs` lista as linhas, e o sync para se alguma mudar.
 
 ### Chamada muda: quando o navegador não gera candidato ICE
 

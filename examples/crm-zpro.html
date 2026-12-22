@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sevix Chat (de mentira) — o SDK com o núcleo da extensão</title>
+<!-- Os sinais do Z-PRO que o adaptador da extensão procura (2 ou mais), como o
+     Sevix medido em 15/12/2026 — os mesmos da fumaça dela
+     (scripts/fumaca-crm-zpro.js). O host da API sai do favicon. -->
+<link id="zpro-app-font" rel="stylesheet" href="data:text/css,">
+<link rel="icon" data-zpro-favicon href="https://apichat.sevix.test/publicFavicon/3">
+<meta property="og:image" content="https://apichat.sevix.test/publicPwaIcon/3/512">
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+  .topo { padding: 10px 16px; background: #0f172a; color: #e2e8f0; display: flex; gap: 12px; align-items: center; font-size: 13px; }
+  .topo b { color: #fff; }
+  .topo button { background: #4f46e5; color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  main { display: flex; height: calc(100vh - 44px); }
+  aside { width: 260px; border-right: 1px solid #e2e8f0; padding: 12px; }
+  section { flex: 1; display: flex; flex-direction: column; }
+  .flex { display: flex; } .items-center { align-items: center; } .justify-between { justify-content: space-between; }
+  .border-b { border-bottom: 1px solid #e2e8f0; } .px-4 { padding-left: 16px; padding-right: 16px; } .py-2 { padding-top: 8px; padding-bottom: 8px; }
+  .gap-1 { gap: 4px; } .font-semibold { font-weight: 600; } .text-sm { font-size: 14px; } .text-xs { font-size: 12px; } .text-muted-foreground { color: #64748b; }
+  .inline-flex { display: inline-flex; } .justify-center { justify-content: center; } .rounded-md { border-radius: 6px; } .h-8 { height: 32px; } .w-8 { width: 32px; }
+  button.inline-flex { border: 0; background: transparent; cursor: pointer; color: #334155; }
+  button.inline-flex:hover { background: #f1f5f9; }
+  svg.lucide { width: 16px; height: 16px; }
+  pre#log { margin: 12px; background: #0b1220; color: #cbd5e1; border-radius: 8px; padding: 10px; font-size: 11px; height: 220px; overflow: auto; }
+  #meu { margin-left: 8px; background: #16a34a; color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="topo">
+  <b>Sevix Chat</b> <span>(Z-PRO de mentira — APIs simuladas na página)</span>
+  <button id="esconderWa" type="button">botoes({ whatsapp: false })</button>
+  <button id="mostrarWa" type="button">botoes({ whatsapp: true })</button>
+  <button id="meu" type="button">Meu botão: ligar pelo WhatsApp</button>
+</div>
+<main>
+  <aside>
+    <p class="text-xs text-muted-foreground truncate">#248 · 5585991877159 · Outro</p>
+  </aside>
+  <section>
+    <div class="flex items-center justify-between border-b px-4 py-2" id="cabecalho">
+      <div>
+        <p class="font-semibold text-sm truncate">Vinicius Morais</p>
+        <p class="text-xs text-muted-foreground truncate">#4290 · 5511981291505 · Fabiana</p>
+      </div>
+      <div class="flex items-center gap-1" id="barra"></div>
+    </div>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script>
+  // ?marca=acme (feminina, com símbolo e links) · ?marca=vazia (sem marca) · sem nada: BCVOZ
+  // ?tela=entrar (o servidor recusa o login rápido) · ?tela=conectar (a empresa ainda não conectou)
+  // ?login=senha (quickLogin: false: ninguém entra pelo CRM)
+  const QS = new URLSearchParams(location.search)
+  const SIMBOLO = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#f59e0b"/><path d="M9 23 16 8l7 15z" fill="#fff"/></svg>')
+  const MARCAS = {
+    acme: { name: 'Acme Voz', article: 'a', icon: SIMBOLO, palette: 'teal',
+      links: { support: 'https://wa.me/5511900000000', terms: 'https://acme.example/termos' } },
+    vazia: { name: '', links: false },
+  }
+  // ---- a página do Z-PRO, como o app a deixa ----
+  const API_ZPRO = 'https://apichat.sevix.test'
+  const BCVOZ = 'https://pabx.teambravotech.com'   // o API_BCVOZ do núcleo
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  // O payload medido: { usarname, tenantId, profile, id, sessionId, mk, exp }.
+  const TOKEN = ['e30', b64url({ usarname: 'Ana Souza', tenantId: 3, profile: 'admin', id: 9, sessionId: 77, mk: 'm',
+    exp: Math.floor(Date.now() / 1000) + 3600 }), 'sig'].join('.')
+  localStorage.setItem('zpro-branding', JSON.stringify({ appName: 'Sevix Chat', primaryColor: '#123' }))
+  localStorage.setItem('token', JSON.stringify(TOKEN))   // com aspas de JSON, como o app grava
+  // A tela de atendimento: o adaptador lê o ticket da URL.
+  history.replaceState(null, '', '/atendimento?ticketId=4290')
+
+  // A barra de ações do cabeçalho: botões de ícone Lucide, sem aria-label. Os
+  // nossos entram antes do "i" (lucide-info), com as classes deles.
+  const CLASSE = 'inline-flex items-center justify-center rounded-md h-8 w-8 hover:bg-accent'
+  for (const n of ['undo2', 'circle-check', 'arrow-right-left', 'search', 'ellipsis', 'info', 'x']) {
+    const b = document.createElement('button')
+    b.className = CLASSE
+    b.innerHTML = '<svg class="lucide lucide-' + n + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="' + (n === 'info' ? 9 : 4) + '"/></svg>'
+    document.getElementById('barra').appendChild(b)
+  }
+
+  const log = (...a) => {
+    const el = document.getElementById('log')
+    el.textContent += a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') + '\n'
+    el.scrollTop = el.scrollHeight
+  }
+
+  // ---- as APIs, simuladas: a do Z-PRO e a do BCVOZ ----
+  const real = window.fetch.bind(window)
+  const responder = (json, http = 200) => new Response(JSON.stringify(json), { status: http, headers: { 'Content-Type': 'application/json' } })
+  window.fetch = async (url, init = {}) => {
+    const u = new URL(String(url), location.href)
+    const corpo = init.body ? JSON.parse(init.body) : null
+    if (u.origin === API_ZPRO) {
+      const h = init.headers || {}
+      if (h.Authorization !== 'Bearer ' + TOKEN) return responder({ error: 'ERR_SESSION_EXPIRED' }, 401)
+      log('→ Z-PRO', init.method || 'GET', u.pathname)
+      if (/^\/users\/9$/.test(u.pathname)) return responder({ id: 9, email: 'ana@empresa.com.br', name: 'Ana Souza', tenantId: 3, profile: 'admin' })
+      if (/^\/tickets\/4290$/.test(u.pathname)) {
+        return responder({ id: 4290, status: 'open', channel: 'uazapi', isGroup: false, userId: 9, contactId: 1, whatsappId: 5, tenantId: 3,
+          contact: { id: 1, name: 'Vinicius Morais', number: '5511981291505', email: '' } })
+      }
+      if (u.pathname === '/whatsapp') return responder([{ id: 5, name: 'Auxílio Acidente - Elias e Lima Advocacia', status: 'CONNECTED', type: 'whatsapp' }])
+      return responder({ error: 'não simulado' }, 404)
+    }
+    if (u.origin === BCVOZ) {
+      log('→ BCVOZ', init.method || 'GET', u.pathname, corpo ? Object.keys(corpo) : '')
+      if (/\/api\/pabx\/crm\/zpro\/pode-entrar$/.test(u.pathname)) return responder({ ok: true, pode: true })
+      if (/\/api\/pabx\/crm\/zpro\/login$/.test(u.pathname)) {
+        if (QS.get('tela') === 'entrar') return responder({ ok: false, status: 'erro', message: 'O BCVOZ não encontrou o seu ramal. Fale com o suporte do BCVOZ.' }, 409)
+        return responder({ ok: true, status: 'logado', pabxToken: 'vx-simulado', vxToken: 'vx-simulado', expiresIn: 3600,
+          sip: 'sip.simulado', tenant: '393', ramal: '2001', clienteId: '393', email: 'ana@empresa.com.br',
+          extension: { username: '393_2001', password: 'senha-simulada', server: 'sip.simulado' } })
+      }
+      if (/\/api\/pabx\/crm\/zpro\/status$/.test(u.pathname)) return responder(QS.get('tela') === 'conectar'
+        ? { ok: true, integrada: false, podeConectar: true } : { ok: true, integrada: true, podeConectar: false })
+      return responder({ ok: false, message: 'não simulado' }, 404)
+    }
+    return real(url, init)
+  }
+</script>
+<script src="/dist/bcvoz.umd.js"></script>
+<script>
+  // Números do PABX sem PABX: a lista manual que o seletor de rotas do webphone
+  // aceita (bravophoneRoutesOverride). Um WhatsApp com o nome da conexão do
+  // atendimento — é por ele que o núcleo casa o canal — e um convencional.
+  localStorage.setItem('bp.local.bravophoneRoutesOverride', JSON.stringify([
+    { name: 'Auxílio Acidente - Elias e Lima Advocacia', host: 'sip.wavoip.com', prefix: '11' },
+    { name: 'Bina SP', host: 'sip.operadora.com.br', prefix: '20' },
+  ]))
+
+  BCVoz.on('*', ({ event, payload }) => { if (!['resize', 'state'].includes(event)) log('★', event, payload ?? '') })
+  BCVoz.init({
+    hostBase: 'http://localhost:5174/',
+    crm: 'auto',
+    quickLogin: QS.get('login') !== 'senha',
+    open: false,
+    branding: MARCAS[QS.get('marca')],
+  })
+  // O webphone, no iframe, também fala com as APIs simuladas: sem isto ele levava
+  // o token de mentira ao servidor de verdade, que respondia 401.
+  const quadro = document.querySelector('[data-bravophone]').shadowRoot.querySelector('iframe')
+  // A vigia continua: o webphone recarrega ao entrar, e o documento novo vem limpo.
+  const simulado = (u, i) => window.fetch(u, i)
+  setInterval(() => {
+    const w = quadro.contentWindow
+    if (w && w.__bcvozBase && w.fetch !== simulado) { w.fetch = simulado; w.navigator.sendBeacon = () => true }
+  }, 1)
+  // Tudo o que o núcleo pede ao "background": o SDK responde (src/crm/pagina.js).
+  const enviar = window.__bcvozChrome.runtime.sendMessage
+  window.__bcvozChrome.runtime.sendMessage = function (msg, cb) {
+    log('◆ núcleo → sendMessage', msg.method, msg.kind || '', msg.payload ? msg.payload.data && msg.payload.data.phone : '')
+    return enviar.call(this, msg, cb)
+  }
+  document.getElementById('esconderWa').onclick = () => BCVoz.crm.botoes({ whatsapp: false })
+  document.getElementById('mostrarWa').onclick = () => BCVoz.crm.botoes({ whatsapp: true })
+  BCVoz.crm.botao('#meu', 'whatsapp')
+</script>
+</body>
+</html>

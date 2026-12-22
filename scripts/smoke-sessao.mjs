@@ -140,12 +140,117 @@ console.log('\nsessão — o bundle do host realmente lê estas chaves:')
   } else {
     const js = await readFile(popup, 'utf8')
     for (const k of CHAVES) check(`popup.js referencia ${k}`, js.includes(k))
+    // A ponte depende destes nomes para sair do login (sairDoLogin).
+    for (const m of ['setIsLogged', 'clearUser', 'addUser', 'addExtension']) check(`popup.js tem a mutation ${m}`, js.includes(m + ':function(){return'))
     const rs = join(ROOT, 'host/js/bravophone-route-selector.js')
     if (existsSync(rs)) {
       check('o RouteSelector lê bravophoneVxToken',
         (await readFile(rs, 'utf8')).includes('bravophoneVxToken'))
     }
   }
+}
+
+console.log('\nsetAuth — com o webphone na tela de login, a pessoa entra:')
+{
+  // POR QUE EXISTE: o auth gravava a sessão e o ramal e respondia ok, mas a tela
+  // continuava pedindo e-mail e senha: ela depende do `isLogged` do store
+  // (22/12/2026). Aqui roda a ponte de verdade, com o store fazendo de Vuex.
+  const PONTE = await readFile(join(ROOT, 'host/shim/guest-bridge.js'), 'utf8')
+  const espera = (ms) => new Promise((r) => setTimeout(r, ms))
+  const perfilOk = async () => new Response(JSON.stringify({ ok: true, profile: { name: 'Ana Souza', email: 'ana@exemplo.com.br' } }))
+
+  const montar = ({ isLogged = false, user = null, perfil = perfilOk } = {}) => {
+    const guardado = {}, commits = [], respostas = [], ouvintes = {}, pedidos = []
+    const muta = {
+      setIsLogged: (v) => { store.state.isLogged = v }, addExtension: (v) => { store.state.extension = v },
+      addUser: (v) => { store.state.user = v }, clearUser: () => { store.state.user = null },
+    }
+    const store = {
+      state: { isLogged, user, extension: null, callActive: false, callPhase: 'idle', callDisplay: {} },
+      commit(tipo, v) { commits.push(tipo); if (muta[tipo]) muta[tipo](v) }, subscribe() {},
+    }
+    const app = { __vue_app__: { config: { globalProperties: { $store: store } } }, style: {} }
+    const no = () => ({
+      style: { setProperty() {}, removeProperty() {} }, setAttribute() {}, appendChild() {}, remove() {},
+      classList: { add() {}, remove() {}, toggle() {} }, querySelector: () => ({ textContent: '', onclick: null }), animate() {},
+    })
+    const w = {
+      document: {
+        readyState: 'complete', visibilityState: 'visible', baseURI: 'http://host/', head: no(), body: no(), documentElement: no(),
+        getElementById: (id) => (id === 'app' ? app : null), createElement: no, querySelector: () => null, querySelectorAll: () => [],
+        addEventListener() {}, removeEventListener() {},
+      },
+      location: { href: 'http://host/', search: '', origin: 'http://host' },
+      navigator: { language: 'pt-BR', mediaDevices: { addEventListener() {} } },
+      parent: { postMessage: (m) => respostas.push(structuredClone(m)) }, __bpParentOrigin: 'http://cliente',
+      console: { log() {}, info() {}, warn() {}, error() {} }, setTimeout, clearTimeout, setInterval: () => 0, clearInterval,
+      MutationObserver: class { observe() {} disconnect() {} },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {}, length: 0, key: () => null },
+      fetch: async (url, o) => { pedidos.push({ url, token: o && o.headers && o.headers['X-Vx-Token'] }); return perfil() },
+      chrome: {
+        i18n: { getMessage: () => '' },
+        storage: { local: {
+          set: (o, cb) => { Object.assign(guardado, o); if (cb) cb() }, get: (k, cb) => cb({ ...guardado }),
+          remove: (k, cb) => { [].concat(k).forEach((x) => delete guardado[x]); if (cb) cb() },
+        } },
+        runtime: { id: 'x', onMessage: { addListener() {}, hasListeners: () => true }, sendMessage() {}, getManifest: () => ({ version: '0' }) },
+      },
+      addEventListener: (t, fn) => { (ouvintes[t] = ouvintes[t] || []).push(fn) }, removeEventListener() {},
+    }
+    w.window = w.self = w
+    vm.runInContext(PONTE, vm.createContext(w))
+    const auth = async (session) => {
+      const id = 'a' + respostas.length
+      ouvintes.message.forEach((fn) => fn({ origin: 'http://cliente', source: w.parent,
+        data: { protocol: 'bravophone/v1', type: 'command', id, command: 'auth', payload: { session } } }))
+      for (let i = 0; i < 40; i++) {
+        const r = respostas.find((m) => m.type === 'reply' && m.id === id)
+        if (r) return r.payload
+        await espera(25)
+      }
+      return null
+    }
+    return { store, commits, pedidos, auth, guardado }
+  }
+  const NOVA = { vxToken: 'vx-ana', ramal: '2001', extension: { username: '393_2001', password: 'x', server: 's' } }
+
+  const a = montar({ user: { name: 'Pessoa anterior' } })
+  const r = await a.auth(NOVA)
+  await espera(20)
+  check('sai do login', a.store.state.isLogged === true)
+  check('o ramal entra antes da tela trocar', a.commits.indexOf('addExtension') >= 0 && a.commits.indexOf('addExtension') < a.commits.indexOf('setIsLogged'), a.commits.join())
+  check('o nome é o de quem entrou, pedido com o token dela', a.store.state.user && a.store.state.user.name === 'Ana Souza' &&
+    a.pedidos.some((p) => p.url.endsWith('/api/voxfree/profile') && p.token === 'vx-ana'))
+  check('a resposta do comando é a de sempre', JSON.stringify(r) === '{"ok":true,"extension":true}', JSON.stringify(r))
+
+  const b = montar()
+  await b.auth({ vxToken: 'vx-ana' })
+  await espera(400)
+  check('sem ramal também sai do login', b.store.state.isLogged === true)
+
+  const c = montar({ isLogged: true, user: { name: 'Ana Souza' } })
+  await c.auth({ vxToken: 'vx-renovado', expiresIn: 3600 })
+  await espera(400)
+  check('renovação: quem já está logado não é tocado', c.commits.length === 0 && !c.pedidos.some((p) => /profile/.test(p.url)), c.commits.join())
+
+  const t = montar({ isLogged: true, user: { name: 'Pessoa anterior' } })
+  t.store.state.extension = { username: '393_1000', password: 'x' }
+  await t.auth(NOVA)
+  check('outra pessoa por cima de quem estava logado: o nome troca', t.store.state.user && t.store.state.user.name === 'Ana Souza')
+  const mesma = montar({ isLogged: true, user: { name: 'Ana Souza' } })
+  mesma.store.state.extension = { ...NOVA.extension, password: 'antiga' }
+  await mesma.auth(NOVA)
+  check('a mesma pessoa com a senha SIP nova: o nome fica', !mesma.commits.includes('clearUser') && mesma.store.state.user.name === 'Ana Souza')
+
+  const d = montar({ user: { name: 'Pessoa anterior' }, perfil: async () => { throw new TypeError('Failed to fetch') } })
+  const rd = await d.auth(NOVA)
+  check('perfil fora do ar: entra, sem o nome de outra pessoa', rd && rd.ok === true && d.store.state.isLogged === true && d.store.state.user === null)
+
+  const e = montar({ isLogged: true })
+  setTimeout(() => e.store.commit('setIsLogged', false), 100)   // o checkToken que leu o storage antes
+  await e.auth(NOVA)
+  await espera(400)
+  check('sessão que chega com o app abrindo não perde para o checkToken', e.store.state.isLogged === true)
 }
 
 console.log('\nramal SIP — a segunda metade que o checkToken exige:')

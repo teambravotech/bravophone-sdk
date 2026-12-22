@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCVoz SDK — login rápido e botões de um CRM</title>
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { color: #94a3b8; margin: 0 0 20px; }
+  section { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  label { display: block; font-size: 12px; color: #94a3b8; margin: 8px 0 2px; }
+  select, input { width: 100%; box-sizing: border-box; background: #0b1220; color: inherit; border: 1px solid #334155; border-radius: 8px; padding: 8px; }
+  .linha { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  button.acao { margin-top: 12px; background: #4f46e5; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  .conversa { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid #334155; border-radius: 10px; }
+  .conversa b { display: block; }
+  .conversa small { color: #94a3b8; }
+  pre#log { background: #020617; border-radius: 8px; padding: 12px; max-height: 260px; overflow: auto; font-size: 12px; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Login rápido com o token do CRM</h1>
+  <p class="sub">
+    O CRM entrega o token da pessoa no <code>init({ crm })</code>; o SDK entra sozinho com ele. Os botões de ligar
+    no CRM vêm do núcleo da extensão: veja <code>crm-zpro.html</code>. Nesta página o servidor do BCVOZ é <b>simulado</b> (nenhum pedido sai daqui) e o webphone é o
+    de teste (<code>host/mock.html</code>, em <code>npm run dev</code>).
+  </p>
+
+  <section>
+    <div class="linha">
+      <div>
+        <label for="tipo">CRM</label>
+        <select id="tipo">
+          <option value="zpro">Z-PRO</option>
+          <option value="jurichat">Juríchat</option>
+          <option value="bravochat">BravoChat</option>
+          <option value="fluxojuridico">Fluxo Jurídico</option>
+          <option value="datacrazy">DataCrazy</option>
+          <option value="leona">Leona</option>
+        </select>
+      </div>
+      <div>
+        <label for="resposta">O servidor responde</label>
+        <select id="resposta">
+          <option value="logado">logado</option>
+          <option value="sem_usuario">sem_usuario</option>
+          <option value="integracao_inativa">integracao_inativa</option>
+        </select>
+      </div>
+      <div>
+        <label for="token">Token da pessoa no CRM</label>
+        <input id="token" value="jwt-de-teste">
+      </div>
+    </div>
+    <button class="acao" id="iniciar" type="button">BCVoz.init({ crm })</button>
+  </section>
+
+  <section>
+    <div class="conversa">
+      <div>
+        <b id="contato">Maria Souza</b>
+        <small>+55 83 99999-0000 · canal <span id="canal">API - 7183</span></small>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <pre id="log"></pre>
+  </section>
+</main>
+
+<script src="../dist/bcvoz.umd.js"></script>
+<script>
+  const API = 'https://pabx.simulado'
+  const log = (...a) => {
+    const el = document.getElementById('log')
+    el.textContent += a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') + '\n'
+    el.scrollTop = el.scrollHeight
+  }
+
+  // O servidor do BCVOZ, simulado: só as rotas que o SDK chama.
+  const fetchDeVerdade = window.fetch.bind(window)
+  window.fetch = async (url, init = {}) => {
+    const u = String(url)
+    if (!u.startsWith(API)) return fetchDeVerdade(url, init)
+    const caminho = new URL(u).pathname
+    const corpo = init.body ? JSON.parse(init.body) : null
+    log('→', init.method || 'GET', caminho, corpo || '')
+    const responder = (json, http = 200) => new Response(JSON.stringify(json), { status: http, headers: { 'Content-Type': 'application/json' } })
+    if (/\/api\/pabx\/crm\/[a-z]+\/login$/.test(caminho)) {
+      const r = document.getElementById('resposta').value
+      if (r === 'logado') {
+        return responder({
+          ok: true, status: 'logado', vxToken: 'vx-simulado', pabxToken: 'vx-simulado', expiresIn: 3600,
+          sip: 'sip.simulado', tenant: '393', ramal: '2001', clienteId: '393',
+          extension: { username: '393_2001', password: 'senha-simulada', server: 'sip.simulado' },
+        })
+      }
+      if (r === 'sem_usuario') return responder({ ok: true, status: 'sem_usuario', empresa: { nome: 'Empresa de Teste' } })
+      return responder({ ok: true, status: 'integracao_inativa', motivo: 'desligada', message: 'A integração está desligada.' })
+    }
+    if (/\/status$/.test(caminho)) return responder({ ok: true, integrada: true, podeConectar: false })
+    if (caminho === '/api/pabx/extension') return responder({ ok: true, hasExtension: true, extension: { username: '393_2001' } })
+    return responder({ ok: false, message: 'rota não simulada' }, 404)
+  }
+
+  document.getElementById('iniciar').onclick = () => {
+    BCVoz.destroy()
+    const tipo = document.getElementById('tipo').value
+    BCVoz.on('*', ({ event, payload }) => { if (!['resize', 'state'].includes(event)) log('★', event, payload ?? '') })
+    BCVoz.init({
+      mode: 'hosted',
+      hostUrl: 'http://localhost:5174/mock.html',
+      apiBase: API,
+      open: true,
+      crm: {
+        tipo,
+        adaptador: false, // só o login com token; o núcleo da extensão está em crm-zpro.html
+        token: document.getElementById('token').value,
+        ...(tipo === 'zpro' ? { apiHost: 'https://api.zpro.simulado' } : {}),
+      },
+    })
+  }
+</script>
+</body>
+</html>

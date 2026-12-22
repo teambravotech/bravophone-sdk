@@ -1,4 +1,17 @@
 import { createWidget } from './widget.js'
+import { PALETAS as PALETAS_CRUAS } from './marca.js'
+
+/**
+ * As paletas sugeridas, congeladas: são sugestão nossa, não estado do
+ * integrador. Quem monta um seletor de marca itera nisto em vez de repetir os
+ * hexadecimais na própria página — e assim um ajuste de contraste aqui chega
+ * lá sozinho.
+ */
+const PALETAS = Object.freeze(
+  Object.fromEntries(
+    Object.entries(PALETAS_CRUAS).map(([id, p]) => [id, Object.freeze({ id, ...p })]),
+  ),
+)
 
 // Sem default: o modo 'hosted' exige que o integrador diga qual é o host.
 // Um default apontando para um domínio não publicado falha em DNS e o erro
@@ -52,14 +65,20 @@ const BCVoz = {
    *   sabe da máquina, para o REGISTER identificar o aparelho na tela
    *   "Aparelhos" de uma ligação. Opcional; o que faltar não vai.
    * @param {object} [opts.branding]  White-label, para quem revende o
-   *   webphone: `{ name, logo, links }`.
+   *   webphone: `{ name, logo, titleLogo, palette, links }`.
    *   · `name`: o nome do cliente no lugar do logotipo, no título da janela e
    *     nas frases que citam a marca. `''` deixa os três vazios.
-   *   · `logo`: `false` tira, ou uma URL (`https:`/`data:image/`) entra no
-   *     lugar — tem precedência sobre `name` no espaço da imagem.
+   *   · `logo` (+ `logoLight`, `logoHeight`): o logotipo da tela de login.
+   *     `false` tira, ou uma URL (`https:`/`data:image/`) entra no lugar —
+   *     tem precedência sobre `name` no espaço da imagem.
+   *   · `titleLogo` (+ `titleLogoLight`, `titleLogoHeight`): a versão compacta,
+   *     na barra de título da janela. Não herda de `logo`: ali cabem 16px.
+   *   · `palette`: uma de `BCVoz.palettes`, ou as cores avulsas `color`,
+   *     `colorHover`, `surface` e `surfaceLight` (hexadecimal).
    *   · `links`: `false` tira os três do rodapé, ou `{ signup, support,
    *     portal }` com `false` (tira) ou URL (troca) em cada um.
-   *   Só em `mode: 'srcdoc'` (o padrão).
+   *   `name`, `logo` e `links` só valem em `mode: 'srcdoc'` (o padrão); as
+   *   cores e o `titleLogo` são da moldura e valem nos dois modos.
    * @param {RTCIceServer[]} [opts.iceServers]  STUN/TURN para a negociação de
    *   mídia. Padrão: nenhum — o webphone usa só os candidatos que o navegador
    *   gera, o que basta quando o PABX anuncia IP público. Passe TURN (de
@@ -73,6 +92,18 @@ const BCVoz = {
    *   renovar. Padrão: 20% do prazo, no máximo 5 min. Limitada a metade do prazo.
    * @param {number} [opts.refreshRetry]  Segundos entre tentativas que
    *   falharam. Padrão: 30. Mínimo: 5.
+   * @param {string|object} [opts.crm]  O CRM em que o webphone está embutido.
+   *   `'auto'` reconhece pelo endereço e roda, na página, o núcleo e o
+   *   adaptador DA EXTENSÃO: os botões no cabeçalho da conversa, o login
+   *   rápido, a troca de usuário, o "Logar com". Um id força o CRM (jurichat,
+   *   bravochat, fluxojuridico, zpro, datacrazy, leona). Como objeto:
+   *   `{ tipo, botoes: { whatsapp, convencional, logarCom } }` esconde botões,
+   *   e `token` (+ `apiHost`, `instancia`, `login`, `renovar`) soma o login com
+   *   o token que o próprio CRM entrega. Só em `mode: 'srcdoc'`.
+   * @param {boolean} [opts.quickLogin]  `false` desliga o login rápido do CRM
+   *   (padrão: true): some o "Entrar" da página e o "Entrar com" da tela de
+   *   login, e ninguém entra nem é trocado sozinho. A pessoa usa e-mail e senha.
+   *   Os botões de ligar e o cartão "Conectar" continuam.
    */
   init(opts = {}) {
     if (instance) return instance
@@ -148,15 +179,40 @@ const BCVoz = {
   },
   logout()            { return requireInstance().bridge.call('logout') },
   /**
+   * Troca a marca com o webphone aberto, sem recarregar: o mesmo objeto do
+   * `branding` do init (logo, headerLogo, titleLogo, name, palette, links…).
+   * Substitui a marca inteira. O nome nas frases e a troca de destino de link
+   * só mudam recarregando — o SDK avisa no console.
+   */
+  setBranding(branding) { return requireInstance().setBranding(branding) },
+  /**
    * Conta ao webphone o que a página sabe da máquina (hostname, usuário).
    * Vai no REGISTER como X-Bravo-Device-*; se já registrado, reenvia.
    */
   setDevice(info)     { return requireInstance().bridge.call('device', info || {}) },
 
+  // ---- Integração com o CRM ----
+  /**
+   * O CRM do `init({ crm })`.
+   *   · botoes({ whatsapp, convencional, logarCom })  mostra/esconde cada botão
+   *   · ligar('whatsapp' | 'convencional', { trocar? })  liga para a conversa
+   *                       aberta pela regra do botão (o menu, se precisar)
+   *   · botao(elemento, tipo)  um botão seu que liga como o nosso; devolve o
+   *                       desligar
+   * Com `crm.token`, também as rotas do servidor: entrar(), trocarToken(t),
+   * podeEntrar(), status(), ativar(dados), acao(nome, dados).
+   */
+  get crm() {
+    const c = requireInstance().crm
+    if (!c) throw new Error("BCVoz: o init() não trouxe `crm` (ex.: crm: 'auto').")
+    return c
+  },
+
   // ---- Eventos ----
   /** Eventos: ready, state, call:dialing, call:incoming, call:answered,
    *  call:ended, call:blocked, media:blocked, resize, open, close, error,
-   *  extension, session:renewed, session:expiring, session:expired. */
+   *  extension, session:renewed, session:expiring, session:expired,
+   *  crm:pronto, crm:status, crm:ligar. */
   on(event, fn) {
     if (!listeners.has(event)) listeners.set(event, new Set())
     listeners.get(event).add(fn)
@@ -169,6 +225,12 @@ const BCVoz = {
     instance = null
     listeners.clear()
   },
+
+  /**
+   * As paletas sugeridas para `branding.palette`, por id:
+   * `{ id, label, color, colorHover, surface, surfaceLight }`.
+   */
+  get palettes() { return PALETAS },
 
   // Substituída em build time pelo valor do package.json (ver vite.config.js).
   version: __BP_VERSION__,

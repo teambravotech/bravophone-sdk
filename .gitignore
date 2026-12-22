@@ -15,6 +15,8 @@ host/index.html
 
 # Gerado pelo sync a partir de _locales/ da extensão (derivado, não fonte).
 host/shim/messages.js
+# Núcleo e adaptadores de CRM da extensão, gerados pelo sync (0.10.0).
+host/crm/
 *.log
 .DS_Store
 examples/_teste-sem-ramal.html
