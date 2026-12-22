@@ -262,7 +262,7 @@ const off = BCVoz.on('call:incoming', (call) => { /* … */ })
 off()   // remove
 ```
 
-`ready` `{version}` · `state` `{state: 'ready'|'error'}` ·
+`ready` `{host}` · `state` `{state: 'ready'|'error'}` ·
 `call:dialing` · `call:incoming` · `call:answered` · `call:ended` (todos com
 `CallInfo` = `{ id, number, direction }`) · `resize` `{width, height, dock}` ·
 `extension` `{hasExtension, reason, message}` · `open` · `close` · `reveal` ·

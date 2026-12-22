@@ -492,7 +492,8 @@ export interface Geometry {
 }
 
 export interface BCVozEvents {
-  ready: { version: string }
+  /** O webphone montou e aceita comandos. A versão está em `BCVoz.version`. */
+  ready: { host: string }
   /** Hoje só `ready` e `error` chegam. Para acompanhar a ligação, use `call:*`. */
   state: { state: 'connecting' | 'ready' | 'ringing' | 'incall' | 'error' }
   /** Ligação chegando. A janela já abriu sozinha, e se restaurou se estava

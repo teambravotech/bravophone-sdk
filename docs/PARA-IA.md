@@ -250,7 +250,7 @@ BCVoz.off(evt, fn)   // equivalente
 
 | Evento | Payload | Quando |
 |---|---|---|
-| `ready` | `{ version }` | A ponte conectou; o webphone pode receber comandos |
+| `ready` | `{ host }` | A ponte conectou; o webphone pode receber comandos |
 | `state` | `{ state }` | `'ready'` ao conectar, `'error'` quando a sessão cai. Para a ligação, use `call:*` |
 | `extension` | `{ hasExtension, reason, message }` | O ramal mudou de estado: `ok`, `no_extension_assigned`, `extension_invalid`, `relogin_required`, `credentials_not_available`. **Explica o webphone que não registra** |
 | `session:renewed` | `{ expiresIn }` | O `refreshSession` trouxe sessão nova, já aplicada |
