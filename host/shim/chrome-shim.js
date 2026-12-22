@@ -163,13 +163,18 @@
     }
   }
 
+  // Onde os arquivos do webphone estão. No srcdoc é o endereço que o SDK
+  // informa, e não o do documento: o <base> pode ter sido recusado pela CSP do
+  // site (`base-uri 'self'`), e o baseURI seria a página do cliente.
+  function baseDoHost() { return window.__bcvozBase || document.baseURI }
+
   // A página do webphone, pelos dois nomes que ela tem: `popup.html` na extensão, `index.html` no pacote. Conta só a
   // que fica na MESMA pasta deste host — link para fora continua abrindo aba.
   function ehAPropriaJanela(url) {
     if (!url) return false
     try {
-      var alvo = new URL(String(url), document.baseURI)
-      var base = new URL('./', document.baseURI)
+      var alvo = new URL(String(url), baseDoHost())
+      var base = new URL('./', baseDoHost())
       return alvo.origin === base.origin && /^(popup|index)\.html$/.test(alvo.pathname.slice(base.pathname.length))
         && alvo.pathname.indexOf(base.pathname) === 0
     } catch (e) { return false }
@@ -188,7 +193,7 @@
       // lastError sempre undefined: sem IPC, não há erro assíncrono de canal.
       lastError: undefined,
       getURL: function (path) {
-        return new URL(String(path).replace(/^\/+/, ''), document.baseURI).href
+        return new URL(String(path).replace(/^\/+/, ''), baseDoHost()).href
       },
       onMessage: makeEvent(listeners.message),
       sendMessage: function (a, b, c) {

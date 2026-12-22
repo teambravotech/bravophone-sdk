@@ -18,6 +18,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { caminhoDaExtensao, NOMES } from './extensao.mjs'
 import { ADAPTADORES } from '../src/crm/adaptadores.js'
+import { imagensComBase, imagensSoltas } from './imagens.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -166,6 +167,7 @@ async function main() {
   await buildCrms()
 
   await corrigirSaidaDaPagina()
+  await completarImagens()
 
   if (publicPath) await rewritePublicPath(publicPath)
 
@@ -362,6 +364,29 @@ async function corrigirSaidaDaPagina() {
   }
   await writeFile(file, js.replace(alvo, corrigido), 'utf8')
   console.log('  ✓ saída sem confirmação (o unregister foi para o pagehide)')
+}
+
+/**
+ * Põe o endereço do host nas imagens que o webphone pede por caminho relativo.
+ * O porquê e a troca estão em scripts/imagens.mjs.
+ *
+ * Falha alto se sobrar alguma: o sintoma seria um botão sem ícone, e só nos
+ * sites cuja CSP recusa o <base>.
+ */
+async function completarImagens() {
+  for (const [rel, aspas] of [['popup.js', '`'], ['js/bravophone-contas.js', "'"]]) {
+    const file = join(HOST, rel)
+    if (!existsSync(file)) continue
+    const { js, trocas } = imagensComBase(await readFile(file, 'utf8'), aspas)
+    const soltas = imagensSoltas(js)
+    if (!trocas || soltas.length) {
+      console.error(`✗ imagens de ${rel}: ${trocas} trocadas, ${soltas.length} soltas. ${soltas.slice(0, 5).join(' | ')}`)
+      console.error('  O arquivo mudou: revise scripts/imagens.mjs.')
+      process.exit(1)
+    }
+    await writeFile(file, js, 'utf8')
+    console.log(`  ✓ imagens com o endereço do host em ${rel} (${trocas})`)
+  }
 }
 
 /**

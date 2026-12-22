@@ -666,6 +666,8 @@ núcleo roda de verdade.
   Juríchat: o script deles pega o token nos pedidos do app. Carregado tarde, pega
   do pedido seguinte.
 - **CSP do CRM:** `script-src` precisa liberar o CDN do SDK, como o srcdoc já pede.
+  Um `base-uri 'self'` (a Z-PRO da Sevix tem) não atrapalha: as imagens levam o
+  endereço completo (`scripts/imagens.mjs`; `smoke-csp` confere).
 - **Com a extensão instalada** no mesmo navegador, as duas põem os botões; use
   uma ou outra.
 - O status de cada aparelho na Wavoip é pedido como a extensão pede. Se o

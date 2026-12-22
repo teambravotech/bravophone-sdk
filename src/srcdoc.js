@@ -58,7 +58,7 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // quebrados ("atribu?do a este usu?rio"). Escapando para \uXXXX, o HTML fica
   // ASCII puro e o texto é reconstruído pelo parser de JSON, sem depender de
   // encoding em nenhum ponto do caminho.
-  const cfg = JSON.stringify({ parentOrigin, session: semRamal, version,
+  const cfg = JSON.stringify({ parentOrigin, session: semRamal, version, base: b,
     email: emailDeLogin, iceServers: iceServers || null,
     marcaCss: cssDaMarca(marca) || null, marcaLinks: trocasDeLink(marca),
     marcaNome: nomeNosTextos(marca) })
@@ -75,7 +75,10 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
      RELATIVO (src="images/answer.png"), fora do public_path. Sem <base>,
      elas resolvem contra a página do integrador — o documento herda o
      baseURI do pai — e somem todas: logo, atender, desligar, mudo, hold,
-     transferir. Com <base>, resolvem contra o CDN. -->
+     transferir. Com <base>, resolvem contra o CDN.
+     NAO CONTE COM ELE: um site com base-uri 'self' na CSP o recusa (a Z-PRO
+     da Sevix). As imagens e o getURL usam window.__bcvozBase (abaixo e em
+     scripts/imagens.mjs); o <base> cobre so o que escapar disso. -->
 <base href="${b}">
 <link rel="stylesheet" href="${b}css/dark-theme.css">
 <link rel="stylesheet" href="${b}css/tema-claro.css">
@@ -93,6 +96,9 @@ export function buildSrcdoc({ version, parentOrigin, session, base, email,
   // Versão do pacote: o chrome-shim a devolve em getManifest(), e é ela que
   // aparece no rodapé do login, em Ajustes e no heartbeat.
   window.__bcvozVersao = cfg.version;
+  // De onde vem os arquivos do webphone. As imagens e o getURL do shim somam
+  // isto em vez de confiar no <base>, que a CSP do site pode recusar.
+  window.__bcvozBase = cfg.base;
   // STUN/TURN do integrador. O guest-bridge le daqui ao envolver o
   // RTCPeerConnection: o JsSIP cria a conexao com iceServers vazio e
   // sem isto o webphone depende so dos candidatos que o navegador gera.
